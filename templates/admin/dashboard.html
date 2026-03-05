@@ -1,0 +1,312 @@
+{% extends "admin/base.html" %}
+
+{% block page_title %}仪表盘{% endblock %}
+
+{% block content %}
+<div class="dashboard">
+    <!-- 统计卡片 -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon books">
+                <i class="fas fa-book"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalBooks">-</div>
+                <div class="stat-label">总书籍数</div>
+                <div class="stat-change positive" id="booksChange">+0</div>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon users">
+                <i class="fas fa-users"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalUsers">-</div>
+                <div class="stat-label">注册用户</div>
+                <div class="stat-change positive" id="usersChange">+0</div>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon downloads">
+                <i class="fas fa-download"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalDownloads">-</div>
+                <div class="stat-label">下载次数</div>
+                <div class="stat-change positive" id="downloadsChange">+0</div>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon favorites">
+                <i class="fas fa-heart"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalFavorites">-</div>
+                <div class="stat-label">收藏总数</div>
+                <div class="stat-change positive" id="favoritesChange">+0</div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 图表区域 -->
+    <div class="charts-grid">
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>用户活跃度趋势</h3>
+                <div class="chart-controls">
+                    <select id="activityPeriod" onchange="updateActivityChart()">
+                        <option value="7">最近7天</option>
+                        <option value="14" selected>最近14天</option>
+                        <option value="30">最近30天</option>
+                    </select>
+                </div>
+            </div>
+            <div class="chart-content">
+                <canvas id="activityChart"></canvas>
+            </div>
+        </div>
+        
+        <div class="chart-card">
+            <div class="chart-header">
+                <h3>书籍分类分布</h3>
+            </div>
+            <div class="chart-content">
+                <canvas id="categoryChart"></canvas>
+            </div>
+        </div>
+    </div>
+    
+    <!-- 最近活动 -->
+    <div class="activity-section">
+        <div class="section-header">
+            <h3>最近活动</h3>
+            <a href="/admin/analytics" class="view-all-link">查看全部</a>
+        </div>
+        
+        <div class="activity-list" id="recentActivity">
+            <div class="loading-placeholder">
+                <i class="fas fa-spinner fa-spin"></i>
+                <span>加载中...</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+let activityChart = null;
+let categoryChart = null;
+
+// 加载仪表盘数据
+async function loadDashboardData() {
+    try {
+        const response = await fetch('/api/admin/stats?days=14');
+        const data = await response.json();
+        
+        if (response.ok) {
+            updateStatCards(data);
+            updateCharts(data);
+        }
+    } catch (error) {
+        console.error('加载仪表盘数据失败:', error);
+    }
+}
+
+// 更新统计卡片
+function updateStatCards(data) {
+    document.getElementById('totalBooks').textContent = data.total_books || 0;
+    document.getElementById('totalUsers').textContent = data.total_users || 0;
+    document.getElementById('totalDownloads').textContent = data.total_downloads || 0;
+    document.getElementById('totalFavorites').textContent = data.total_favorites || 0;
+    
+    // 更新变化数据
+    document.getElementById('booksChange').textContent = `+${data.books_change || 0}`;
+    document.getElementById('usersChange').textContent = `+${data.users_change || 0}`;
+    document.getElementById('downloadsChange').textContent = `+${data.downloads_change || 0}`;
+    document.getElementById('favoritesChange').textContent = `+${data.favorites_change || 0}`;
+}
+
+// 更新图表
+function updateCharts(data) {
+    // 用户活跃度趋势图
+    const activityCtx = document.getElementById('activityChart').getContext('2d');
+    if (activityChart) {
+        activityChart.destroy();
+    }
+    
+    activityChart = new Chart(activityCtx, {
+        type: 'line',
+        data: {
+            labels: data.daily_stats?.map(item => item.date) || [],
+            datasets: [{
+                label: '活跃用户',
+                data: data.daily_stats?.map(item => item.active_users) || [],
+                borderColor: '#3b82f6',
+                backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                tension: 0.4
+            }, {
+                label: '新增用户',
+                data: data.daily_stats?.map(item => item.new_users) || [],
+                borderColor: '#10b981',
+                backgroundColor: 'rgba(16, 185, 129, 0.1)',
+                tension: 0.4
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: true
+                }
+            }
+        }
+    });
+    
+    // 书籍分类分布图
+    const categoryCtx = document.getElementById('categoryChart').getContext('2d');
+    if (categoryChart) {
+        categoryChart.destroy();
+    }
+    
+    categoryChart = new Chart(categoryCtx, {
+        type: 'doughnut',
+        data: {
+            labels: data.category_stats?.map(item => item.category) || [],
+            datasets: [{
+                data: data.category_stats?.map(item => item.count) || [],
+                backgroundColor: [
+                    '#3b82f6', '#10b981', '#f59e0b', '#ef4444',
+                    '#8b5cf6', '#06b6d4', '#84cc16', '#f97316'
+                ]
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: {
+                    position: 'bottom'
+                }
+            }
+        }
+    });
+}
+
+// 加载最近活动
+async function loadRecentActivity() {
+    try {
+        const response = await fetch('/api/admin/events?limit=10');
+        const data = await response.json();
+        
+        const container = document.getElementById('recentActivity');
+        if (data.items && data.items.length > 0) {
+            container.innerHTML = data.items.map(item => `
+                <div class="activity-item">
+                    <div class="activity-icon ${getActivityIconClass(item.event_type)}">
+                        <i class="fas ${getActivityIcon(item.event_type)}"></i>
+                    </div>
+                    <div class="activity-content">
+                        <div class="activity-text">
+                            <strong>${item.username}</strong> ${getActivityText(item.event_type)}
+                        </div>
+                        <div class="activity-time">${formatTime(item.created_at)}</div>
+                    </div>
+                </div>
+            `).join('');
+        } else {
+            container.innerHTML = '<div class="empty-state">暂无活动记录</div>';
+        }
+    } catch (error) {
+        console.error('加载最近活动失败:', error);
+        document.getElementById('recentActivity').innerHTML = '<div class="error-state">加载失败</div>';
+    }
+}
+
+// 获取活动图标
+function getActivityIcon(eventType) {
+    const icons = {
+        'login': 'fa-sign-in-alt',
+        'register': 'fa-user-plus',
+        'download': 'fa-download',
+        'favorite_add': 'fa-heart',
+        'favorite_remove': 'fa-heart-broken',
+        'admin_create_user': 'fa-user-plus',
+        'admin_update_user': 'fa-user-edit',
+        'admin_delete_user': 'fa-user-minus',
+        'admin_ban_user': 'fa-ban',
+        'admin_unban_user': 'fa-unlock',
+        'admin_reset_password': 'fa-key',
+        'admin_logout': 'fa-sign-out-alt'
+    };
+    return icons[eventType] || 'fa-info-circle';
+}
+
+// 获取活动图标样式类
+function getActivityIconClass(eventType) {
+    const classes = {
+        'login': 'success',
+        'register': 'primary',
+        'download': 'warning',
+        'favorite_add': 'danger',
+        'favorite_remove': 'secondary',
+        'admin_create_user': 'primary',
+        'admin_update_user': 'info',
+        'admin_delete_user': 'danger',
+        'admin_ban_user': 'warning',
+        'admin_unban_user': 'success',
+        'admin_reset_password': 'warning',
+        'admin_logout': 'secondary'
+    };
+    return classes[eventType] || 'info';
+}
+
+// 获取活动文本
+function getActivityText(eventType) {
+    const texts = {
+        'login': '登录了系统',
+        'register': '注册了账户',
+        'download': '下载了章节',
+        'favorite_add': '添加了收藏',
+        'favorite_remove': '取消了收藏',
+        'admin_create_user': '创建了新用户',
+        'admin_update_user': '更新了用户信息',
+        'admin_delete_user': '删除了用户',
+        'admin_ban_user': '封禁了用户',
+        'admin_unban_user': '解封了用户',
+        'admin_reset_password': '重置了用户密码',
+        'admin_logout': '退出了管理后台'
+    };
+    return texts[eventType] || '执行了操作';
+}
+
+// 格式化时间
+function formatTime(timeStr) {
+    const date = new Date(timeStr);
+    const now = new Date();
+    const diff = now - date;
+    const minutes = Math.floor(diff / (1000 * 60));
+    
+    if (minutes < 1) return '刚刚';
+    if (minutes < 60) return `${minutes}分钟前`;
+    if (minutes < 1440) return `${Math.floor(minutes / 60)}小时前`;
+    return `${Math.floor(minutes / 1440)}天前`;
+}
+
+// 更新活跃度图表
+function updateActivityChart() {
+    const period = document.getElementById('activityPeriod').value;
+    // 重新加载数据
+    loadDashboardData();
+}
+
+// 页面加载时执行
+document.addEventListener('DOMContentLoaded', function() {
+    loadDashboardData();
+    loadRecentActivity();
+});
+</script>
+{% endblock %}

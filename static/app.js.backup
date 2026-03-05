@@ -1,0 +1,1261 @@
+let extractedNovelsData = [];
+let currentPage = 1;
+let currentKeyword = '';
+const perPage = 20;
+let rankingChartInstance = null;
+
+function showPage(pageName) {
+    document.querySelectorAll('.page').forEach(page => {
+        page.classList.remove('active');
+    });
+    document.getElementById(pageName + '-page').classList.add('active');
+    
+    document.querySelectorAll('.sidebar-menu a').forEach(link => {
+        link.classList.remove('active');
+    });
+    event.target.closest('a').classList.add('active');
+    
+    if (pageName === 'analysis') {
+        loadBasicStats();
+        loadRanking();
+    }
+    if (pageName === 'database') {
+        loadFavorites();
+    }
+
+}
+
+async function loadAuthStatus() {
+    const navbarUser = document.getElementById('navbarUser');
+    const navbarLogoutLink = document.getElementById('navbarLogoutLink');
+
+    try {
+        const response = await fetch('/me', { credentials: 'same-origin' });
+        const data = await response.json();
+        if (data.logged_in) {
+            if (navbarUser) navbarUser.innerHTML = `当前用户�?strong>${data.username}</strong>`;
+            if (navbarLogoutLink) navbarLogoutLink.style.display = '';
+        } else {
+            if (navbarUser) navbarUser.textContent = '未登�?;
+            if (navbarLogoutLink) navbarLogoutLink.style.display = 'none';
+        }
+    } catch (e) {
+        if (navbarUser) navbarUser.textContent = '状态异�?;
+    }
+}
+
+async function logoutUser() {
+    try {
+        const response = await fetch('/logout', { method: 'POST', credentials: 'same-origin' });
+        const data = await response.json();
+        if (!response.ok || data.error) {
+            alert(data.error || '退出失�?);
+            return;
+        }
+        window.location.href = '/login';
+    } catch (e) {
+        alert('退出失败：' + e.message);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+    loadAuthStatus();
+});
+
+async function extractNovels() {
+    const url = document.getElementById('categoryUrl').value;
+    const limitInput = document.getElementById('extractLimit');
+    const limit = limitInput ? parseInt(limitInput.value) || 0 : 0;
+    
+    if (!url) {
+        alert('请输入分类页面URL');
+        return;
+    }
+    
+    const loading = document.getElementById('crawlLoading');
+    const result = document.getElementById('crawlResult');
+    
+    loading.style.display = 'block';
+    result.innerHTML = '';
+    
+    try {
+        const response = await fetch(`/extract_novels?url=${encodeURIComponent(url)}&limit=${limit}`);
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+        } else if (data.page_type === 'ranking' || data.page_type === 'homepage') {
+            // 排行榜页面或首页（按分类分组显示�?
+            const results = data.results || {};
+            const categories = Object.keys(results);
+            const pageTypeText = data.page_type === 'homepage' ? '个分�? : '个排行榜分类';
+            
+            result.innerHTML = `
+                <div class="success">
+                    <i class="fas fa-check-circle"></i> 
+                    已处�?<strong>${data.total_categories || categories.length}</strong> ${pageTypeText}，合计入�?<strong>${data.total_saved || 0}</strong> �?
+                </div>
+                <div class="result-box">
+                    ${categories.map(categoryName => {
+                        const r = results[categoryName];
+                        const novels = r.novels || [];
+                        return `
+                            <div style="margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);">
+                                <div style="display:flex; justify-content: space-between; align-items:center; gap: 12px;">
+                                    <div>
+                                        <strong>${categoryName}</strong>
+                                        <span style="color: var(--text-secondary); font-size: 12px; margin-left: 8px;">
+                                            ${r.category ? '分类: ' + r.category + ' | ' : ''}提取 ${r.total || novels.length} �?{r.saved !== undefined ? '，入�?' + r.saved + ' �? : ''}
+                                        </span>
+                                    </div>
+                                </div>
+                                <div style="margin-top: 10px; max-height: 220px; overflow-y: auto;">
+                                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                                        <thead style="position: sticky; top: 0; background: white;">
+                                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                                <th style="padding: 8px; text-align: left; width: 50px;">#</th>
+                                                <th style="padding: 8px; text-align: left;">标题</th>
+                                                <th style="padding: 8px; text-align: left; width: 80px;">分类</th>
+                                                <th style="padding: 8px; text-align: left; width: 100px;">操作</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${novels.map((n, i) => `
+                                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                                    <td style="padding: 8px;">${i + 1}</td>
+                                                    <td style="padding: 8px;"><strong>${n.title}</strong></td>
+                                                    <td style="padding: 8px;">${n.category || '-'}</td>
+                                                    <td style="padding: 8px;">
+                                                        <a href="${n.url}" target="_blank" class="link" style="font-size: 12px;">
+                                                            <i class="fas fa-external-link-alt"></i> 访问
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            `).join('')}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        } else {
+            // 分类页面
+            extractedNovelsData = data.novels;
+            
+            const categoryInfo = data.category ? `，分�? <strong>${data.category}</strong>` : '';
+            
+            result.innerHTML = `
+                <div class="success">
+                    <i class="fas fa-check-circle"></i> 
+                    成功提取 <strong>${data.total}</strong> 本小说信息，已保�?<strong>${data.saved}</strong> 本到数据�?{categoryInfo}
+                </div>
+            ` + renderNovelsWithFavorite(data.novels, limit);
+        }
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+async function extractNovelsLocal() {
+    const baseUrl = document.getElementById('categoryUrl').value;
+    const fileInput = document.getElementById('localHtmlFile');
+    const limitInput = document.getElementById('extractLimit');
+    const limit = limitInput ? parseInt(limitInput.value) || 0 : 0;
+
+    if (!baseUrl) {
+        alert('请输�?base_url（建议填首页URL，例如：https://www.bqg128.cc/�?);
+        return;
+    }
+    if (!fileInput || !fileInput.files || fileInput.files.length === 0) {
+        alert('请选择本地保存的HTML文件');
+        return;
+    }
+
+    const loading = document.getElementById('crawlLoading');
+    const result = document.getElementById('crawlResult');
+
+    loading.style.display = 'block';
+    result.innerHTML = '';
+
+    try {
+        const formData = new FormData();
+        formData.append('base_url', baseUrl);
+        formData.append('file', fileInput.files[0]);
+
+        const response = await fetch('/extract_novels_local', {
+            method: 'POST',
+            body: formData,
+            credentials: 'same-origin'
+        });
+        const data = await response.json();
+
+        if (!response.ok || data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error || '提取失败'}</div>`;
+            return;
+        }
+
+        extractedNovelsData = data.novels || [];
+
+        result.innerHTML = `
+            <div class="success">
+                <i class="fas fa-check-circle"></i>
+                本地HTML解析成功：提�?<strong>${data.total || extractedNovelsData.length}</strong> 本，已保�?<strong>${data.saved || 0}</strong> 本到数据�?
+            </div>
+        ` + renderNovelsWithFavorite(extractedNovelsData, limit);
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+async function extractCategories() {
+    const url = document.getElementById('categoryUrl').value;
+
+    if (!url) {
+        alert('请输入首页URL（包含分类导航）');
+        return;
+    }
+
+    const loading = document.getElementById('crawlLoading');
+    const result = document.getElementById('crawlResult');
+
+    loading.style.display = 'block';
+    result.innerHTML = '';
+
+    try {
+        // 使用新的智能提取端点
+        const response = await fetch(`/extract_novels?url=${encodeURIComponent(url)}`);
+        const data = await response.json();
+
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+
+        // 如果是首页或排行榜页�?
+        if (data.page_type === 'homepage' || data.page_type === 'ranking') {
+            const results = data.results || {};
+            const categories = Object.keys(results);
+            const pageTypeText = data.page_type === 'homepage' ? '个分�? : '个排行榜分类';
+            
+            result.innerHTML = `
+                <div class="success">
+                    <i class="fas fa-check-circle"></i>
+                    已处�?<strong>${data.total_categories}</strong> ${pageTypeText}，合计入�?<strong>${data.total_saved}</strong> �?
+                </div>
+                <div class="result-box">
+                    ${categories.map(categoryName => {
+                        const r = results[categoryName];
+                        const novels = r.novels || [];
+                        const categoryUrl = r.category_url || '#';
+                        const displayCategory = r.category || categoryName;
+                        
+                        return `
+                            <div style="margin-bottom: 18px; padding-bottom: 12px; border-bottom: 1px solid var(--border-color);">
+                                <div style="display:flex; justify-content: space-between; align-items:center; gap: 12px;">
+                                    <div>
+                                        <strong>${categoryName}</strong>
+                                        <span style="color: var(--text-secondary); font-size: 12px; margin-left: 8px;">
+                                            ${data.page_type === 'homepage' ? '' : '分类: ' + displayCategory + ' | '}总数 ${r.total || 0}，入�?${r.saved || 0}
+                                        </span>
+                                    </div>
+                                    ${categoryUrl !== '#' ? `
+                                        <a class="link" href="${categoryUrl}" target="_blank" style="font-size: 12px;">
+                                            <i class="fas fa-external-link-alt"></i> 打开分类
+                                        </a>
+                                    ` : ''}
+                                </div>
+                                <div style="margin-top: 10px; max-height: 220px; overflow-y: auto;">
+                                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                                        <thead style="position: sticky; top: 0; background: white;">
+                                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                                <th style="padding: 8px; text-align: left; width: 50px;">#</th>
+                                                <th style="padding: 8px; text-align: left;">标题</th>
+                                                <th style="padding: 8px; text-align: left; width: 80px;">分类</th>
+                                                <th style="padding: 8px; text-align: left; width: 100px;">操作</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            ${novels.length > 0 ? novels.map((n, i) => `
+                                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                                    <td style="padding: 8px;">${i + 1}</td>
+                                                    <td style="padding: 8px;"><strong>${n.title}</strong></td>
+                                                    <td style="padding: 8px;">${n.category || '-'}</td>
+                                                    <td style="padding: 8px;">
+                                                        <a href="${n.url}" target="_blank" class="link" style="font-size: 12px;">
+                                                            <i class="fas fa-external-link-alt"></i> 访问
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            `).join('') : `
+                                                <tr>
+                                                    <td colspan="4" style="padding: 16px; text-align: center; color: var(--text-secondary);">
+                                                        ${r.error ? '提取失败: ' + r.error : '暂无数据'}
+                                                    </td>
+                                                </tr>
+                                            `}
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        `;
+                    }).join('')}
+                </div>
+            `;
+        } else {
+            // 分类页面
+            const categoryInfo = data.category ? `，分�? <strong>${data.category}</strong>` : '';
+            
+            result.innerHTML = `
+                <div class="success">
+                    <i class="fas fa-check-circle"></i>
+                    成功提取 <strong>${data.total}</strong> 本小说，已保�?<strong>${data.saved}</strong> 本到数据�?{categoryInfo}
+                </div>
+                <div class="result-box">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                        <thead>
+                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                <th style="padding: 8px; text-align: left; width: 50px;">#</th>
+                                <th style="padding: 8px; text-align: left;">标题</th>
+                                <th style="padding: 8px; text-align: left; width: 80px;">分类</th>
+                                <th style="padding: 8px; text-align: left; width: 100px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${(data.novels || []).map((n, i) => `
+                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                    <td style="padding: 8px;">${i + 1}</td>
+                                    <td style="padding: 8px;"><strong>${n.title}</strong></td>
+                                    <td style="padding: 8px;">${n.category || '-'}</td>
+                                    <td style="padding: 8px;">
+                                        <a href="${n.url}" target="_blank" class="link" style="font-size: 12px;">
+                                            <i class="fas fa-external-link-alt"></i> 访问
+                                        </a>
+                                    </td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+async function downloadChapters(merge = false) {
+    const bookId = document.getElementById('bookId').value;
+    const bookTitle = document.getElementById('bookTitle').value;
+    const startChapter = document.getElementById('startChapter').value;
+    const endChapter = document.getElementById('endChapter').value;
+    
+    if (!bookId) {
+        alert('请输入书籍ID');
+        return;
+    }
+    
+    if (!startChapter || !endChapter) {
+        alert('请输入章节范�?);
+        return;
+    }
+    
+    if (parseInt(startChapter) > parseInt(endChapter)) {
+        alert('起始章节不能大于结束章节');
+        return;
+    }
+    
+    const loading = document.getElementById('chapterLoading');
+    const result = document.getElementById('chapterResult');
+    
+    loading.style.display = 'block';
+    result.innerHTML = '';
+    
+    try {
+        let apiUrl = `/download_chapters?book_id=${bookId}&start=${startChapter}&end=${endChapter}&merge=${merge}`;
+        if (bookTitle) {
+            apiUrl += `&book_title=${encodeURIComponent(bookTitle)}`;
+        }
+        
+        const response = await fetch(apiUrl);
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+        } else {
+            const failedInfo = data.failed > 0 ? `<br><span style="color: var(--warning-color);">失败: ${data.failed} �?/span>` : '';
+            
+            if (data.merged) {
+                result.innerHTML = `
+                    <div class="success">
+                        <i class="fas fa-check-circle"></i> 
+                        成功下载 <strong>${data.total}</strong> 章并合并为一个文�?{failedInfo}<br>
+                        已保�?<strong>${data.saved_to_db}</strong> 章到数据�?
+                    </div>
+                    <div class="result-box">
+                        <strong>文件信息�?/strong><br><br>
+                        文件�? ${data.filename}<br>
+                        保存位置: chapters 目录<br>
+                        数据库书籍ID: ${data.db_book_id}<br>
+                        ${data.failed_chapters.length > 0 ? `失败章节: ${data.failed_chapters.join(', ')}` : ''}
+                    </div>
+                `;
+            } else {
+                result.innerHTML = `
+                    <div class="success">
+                        <i class="fas fa-check-circle"></i> 
+                        成功下载 <strong>${data.total}</strong> 章，每章单独保存${failedInfo}<br>
+                        已保�?<strong>${data.saved_to_db}</strong> 章到数据�?
+                    </div>
+                    <div class="result-box">
+                        <strong>文件列表�?/strong><br><br>
+                        <div style="max-height: 200px; overflow-y: auto; font-size: 13px;">
+                            ${data.filenames.slice(0, 10).map((f, i) => `${i+1}. ${f}`).join('<br>')}
+                            ${data.filenames.length > 10 ? `<br>... 还有 ${data.filenames.length - 10} 个文件` : ''}
+                        </div>
+                        <br>
+                        保存位置: chapters 目录<br>
+                        数据库书籍ID: ${data.db_book_id}<br>
+                        ${data.failed_chapters.length > 0 ? `失败章节: ${data.failed_chapters.join(', ')}` : ''}
+                    </div>
+                `;
+            }
+        }
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+function exportData(format) {
+    const limit = document.getElementById('exportLimit').value || 0;
+    const scope = document.getElementById('exportScope').value || 'all';
+    
+    // 收集选中的字�?
+    const fields = [];
+    const fieldIds = ['title', 'author', 'category', 'status', 'word_count', 'last_update', 'latest_chapter', 'source_url'];
+    fieldIds.forEach(field => {
+        const checkbox = document.getElementById(`exportField_${field}`);
+        if (checkbox && checkbox.checked) {
+            fields.push(field);
+        }
+    });
+    
+    if (fields.length === 0) {
+        alert('请至少选择一个导出字�?);
+        return;
+    }
+    
+    const params = new URLSearchParams({
+        format: format,
+        limit: limit,
+        scope: scope,
+        fields: fields.join(',')
+    });
+    
+    window.location.href = `/export/books?${params.toString()}`;
+}
+
+async function loadBooks(page = 1, keyword = '') {
+    const container = document.getElementById('booksListContainer');
+    const pagination = document.getElementById('paginationContainer');
+    
+    container.innerHTML = '<div class="loading"><i class="fas fa-spinner"></i> 加载�?..</div>';
+    pagination.innerHTML = '';
+    
+    try {
+        let url = `/books?page=${page}&per_page=${perPage}`;
+        if (keyword) {
+            url += `&keyword=${encodeURIComponent(keyword)}`;
+        }
+        
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.error) {
+            container.innerHTML = `<div class="error">${data.error}</div>`;
+            return;
+        }
+        
+        if (data.items.length === 0) {
+            container.innerHTML = '<div class="result-box">暂无数据</div>';
+            return;
+        }
+        
+        container.innerHTML = `
+            <div class="result-box">
+                <div style="margin-bottom: 12px; color: #64748b; font-size: 14px;">
+                    �?<strong>${data.total}</strong> 本书籍，当前�?<strong>${data.page}</strong>/${data.total_pages} �?
+                </div>
+                <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                    <thead style="background: #f8fafc; position: sticky; top: 0;">
+                        <tr>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #e2e8f0; width: 50px;">ID</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #e2e8f0;">书名</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #e2e8f0; width: 120px;">作�?/th>
+                            <th style="padding: 10px; text-align: center; border-bottom: 2px solid #e2e8f0; width: 80px;">类型</th>
+                            <th style="padding: 10px; text-align: center; border-bottom: 2px solid #e2e8f0; width: 80px;">状�?/th>
+                            <th style="padding: 10px; text-align: center; border-bottom: 2px solid #e2e8f0; width: 80px;">章节�?/th>
+                            <th style="padding: 10px; text-align: center; border-bottom: 2px solid #e2e8f0; width: 120px;">更新时间</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${data.items.map(book => `
+                            <tr style="border-bottom: 1px solid #e2e8f0;">
+                                <td style="padding: 10px;">${book.id}</td>
+                                <td style="padding: 10px;">
+                                    <strong>${book.title || '-'}</strong>
+                                    ${book.latest_chapter ? `<br><small style="color: #64748b;">最新：${book.latest_chapter}</small>` : ''}
+                                </td>
+                                <td style="padding: 10px;">${book.author || '-'}</td>
+                                <td style="padding: 10px; text-align: center;">
+                                    ${book.category ? `<span class="badge badge-primary">${book.category}</span>` : '-'}
+                                </td>
+                                <td style="padding: 10px; text-align: center;">
+                                    ${book.status ? `<span class="badge ${book.status === '完本' ? 'badge-success' : 'badge-warning'}">${book.status}</span>` : '-'}
+                                </td>
+                                <td style="padding: 10px; text-align: center;">
+                                    <strong>${book.chapter_count}</strong>
+                                </td>
+                                <td style="padding: 10px; text-align: center; font-size: 12px; color: #64748b;">
+                                    ${book.updated_at ? new Date(book.updated_at).toLocaleString('zh-CN', {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}) : '-'}
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+        
+        if (data.total_pages > 1) {
+            renderPagination(data.page, data.total_pages);
+        }
+        
+    } catch (error) {
+        container.innerHTML = `<div class="error">加载失败: ${error.message}</div>`;
+    }
+}
+
+function renderPagination(currentPage, totalPages) {
+    const pagination = document.getElementById('paginationContainer');
+    
+    let html = '<div style="display: flex; justify-content: center; align-items: center; gap: 8px;">';
+    
+    if (currentPage > 1) {
+        html += `<button class="btn btn-secondary" onclick="loadBooks(${currentPage - 1}, currentKeyword)" style="padding: 8px 16px;">
+            <i class="fas fa-chevron-left"></i> 上一�?
+        </button>`;
+    }
+    
+    const maxButtons = 7;
+    let startPage = Math.max(1, currentPage - Math.floor(maxButtons / 2));
+    let endPage = Math.min(totalPages, startPage + maxButtons - 1);
+    
+    if (endPage - startPage < maxButtons - 1) {
+        startPage = Math.max(1, endPage - maxButtons + 1);
+    }
+    
+    if (startPage > 1) {
+        html += `<button class="btn btn-secondary" onclick="loadBooks(1, currentKeyword)" style="padding: 8px 12px;">1</button>`;
+        if (startPage > 2) {
+            html += '<span style="padding: 8px;">...</span>';
+        }
+    }
+    
+    for (let i = startPage; i <= endPage; i++) {
+        if (i === currentPage) {
+            html += `<button class="btn btn-primary" style="padding: 8px 12px;">${i}</button>`;
+        } else {
+            html += `<button class="btn btn-secondary" onclick="loadBooks(${i}, currentKeyword)" style="padding: 8px 12px;">${i}</button>`;
+        }
+    }
+    
+    if (endPage < totalPages) {
+        if (endPage < totalPages - 1) {
+            html += '<span style="padding: 8px;">...</span>';
+        }
+        html += `<button class="btn btn-secondary" onclick="loadBooks(${totalPages}, currentKeyword)" style="padding: 8px 12px;">${totalPages}</button>`;
+    }
+    
+    if (currentPage < totalPages) {
+        html += `<button class="btn btn-secondary" onclick="loadBooks(${currentPage + 1}, currentKeyword)" style="padding: 8px 16px;">
+            下一�?<i class="fas fa-chevron-right"></i>
+        </button>`;
+    }
+    
+    html += '</div>';
+    pagination.innerHTML = html;
+}
+
+function searchAndLoadBooks() {
+    const keyword = document.getElementById('bookSearchKeyword').value.trim();
+    currentKeyword = keyword;
+    currentPage = 1;
+    loadBooks(1, keyword);
+}
+
+function clearSearchAndLoadBooks() {
+    document.getElementById('bookSearchKeyword').value = '';
+    currentKeyword = '';
+    currentPage = 1;
+    loadBooks(1, '');
+}
+
+async function saveBookInfo() {
+    const bookId = document.getElementById('editBookId').value;
+    const author = document.getElementById('editBookAuthor').value.trim();
+    const category = document.getElementById('editBookCategory').value.trim();
+    const status = document.getElementById('editBookStatus').value.trim();
+    const wordCount = document.getElementById('editBookWordCount').value.trim();
+    const result = document.getElementById('editBookResult');
+    
+    if (!bookId) {
+        result.innerHTML = '<div class="error"><i class="fas fa-exclamation-circle"></i> 请输入书籍ID</div>';
+        return;
+    }
+    
+    if (!author && !category && !status && !wordCount) {
+        result.innerHTML = '<div class="error"><i class="fas fa-exclamation-circle"></i> 请至少填写一项信�?/div>';
+        return;
+    }
+    
+    result.innerHTML = '<div class="loading"><i class="fas fa-spinner"></i> 保存�?..</div>';
+    
+    try {
+        const response = await fetch('/update_book_info', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                book_id: bookId,
+                author: author,
+                category: category,
+                status: status,
+                word_count: wordCount
+            })
+        });
+        
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+        
+        result.innerHTML = '<div class="result-box" style="background: #f0fdf4; border-left: 4px solid #22c55e;"><i class="fas fa-check-circle" style="color: #22c55e;"></i> 保存成功！可重新分析查看更新后的信息</div>';
+        
+        // 清空表单
+        document.getElementById('editBookAuthor').value = '';
+        document.getElementById('editBookCategory').value = '';
+        document.getElementById('editBookStatus').value = '';
+        document.getElementById('editBookWordCount').value = '';
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    }
+}
+
+async function fetchBookDetail(bookId) {
+    const result = document.getElementById('analyzeBookResult');
+    result.innerHTML = '<div class="loading"><i class="fas fa-spinner"></i> 正在从网页获取详�?..</div>';
+    
+    try {
+        const response = await fetch(`/fetch_book_detail?book_id=${bookId}`);
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+        
+        // 重新分析该书�?
+        document.getElementById('analyzeBookInput').value = bookId;
+        analyzeBook();
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    }
+}
+
+async function analyzeBook() {
+    const query = (document.getElementById('analyzeBookInput')?.value || '').trim();
+    if (!query) {
+        alert('请输入书名或书籍ID');
+        return;
+    }
+    
+    const loading = document.getElementById('analyzeBookLoading');
+    const result = document.getElementById('analyzeBookResult');
+    
+    loading.style.display = 'block';
+    result.innerHTML = '';
+    
+    try {
+        const response = await fetch(`/analyze/book?query=${encodeURIComponent(query)}`);
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+        
+        const book = data.book;
+        const stats = data.stats;
+        
+        result.innerHTML = `
+            <div class="result-box">
+                <h3 style="margin-bottom: 16px; color: var(--primary-color);">
+                    <i class="fas fa-book"></i> ${book.title || '未知书名'}
+                </h3>
+                
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px;">
+                    <div style="padding: 12px; background: #f8fafc; border-radius: 8px;">
+                        <div style="color: #64748b; font-size: 12px;">作�?/div>
+                        <div style="font-weight: bold; margin-top: 4px;">${book.author || '-'}</div>
+                    </div>
+                    <div style="padding: 12px; background: #f8fafc; border-radius: 8px;">
+                        <div style="color: #64748b; font-size: 12px;">分类</div>
+                        <div style="font-weight: bold; margin-top: 4px;">${book.category || '-'}</div>
+                    </div>
+                    <div style="padding: 12px; background: #f8fafc; border-radius: 8px;">
+                        <div style="color: #64748b; font-size: 12px;">状�?/div>
+                        <div style="font-weight: bold; margin-top: 4px;">${book.status || '-'}</div>
+                    </div>
+                    <div style="padding: 12px; background: #f8fafc; border-radius: 8px;">
+                        <div style="color: #64748b; font-size: 12px;">字数</div>
+                        <div style="font-weight: bold; margin-top: 4px;">${book.word_count || '-'}</div>
+                    </div>
+                </div>
+                
+                <h4 style="margin-bottom: 12px;"><i class="fas fa-chart-pie"></i> 章节统计</h4>
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px;">
+                    <div style="padding: 16px; background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); border-radius: 8px; color: white; text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold;">${stats.total_chapters}</div>
+                        <div style="font-size: 12px; opacity: 0.9;">已爬取章�?/div>
+                    </div>
+                    <div style="padding: 16px; background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%); border-radius: 8px; color: white; text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold;">${(stats.total_chars / 10000).toFixed(1)}�?/div>
+                        <div style="font-size: 12px; opacity: 0.9;">总字�?/div>
+                    </div>
+                    <div style="padding: 16px; background: linear-gradient(135deg, #4facfe 0%, #00f2fe 100%); border-radius: 8px; color: white; text-align: center;">
+                        <div style="font-size: 24px; font-weight: bold;">${stats.avg_chars_per_chapter}</div>
+                        <div style="font-size: 12px; opacity: 0.9;">平均每章字数</div>
+                    </div>
+                </div>
+                
+                ${stats.total_chapters > 0 ? `
+                <h4 style="margin-bottom: 12px;"><i class="fas fa-list-ol"></i> 章节字数分布</h4>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px;">
+                    <span style="padding: 6px 12px; background: #e0f2fe; border-radius: 4px; font-size: 13px;">0-1000�? <strong>${stats.distribution['0-1000']}</strong>�?/span>
+                    <span style="padding: 6px 12px; background: #dbeafe; border-radius: 4px; font-size: 13px;">1000-2000�? <strong>${stats.distribution['1000-2000']}</strong>�?/span>
+                    <span style="padding: 6px 12px; background: #c7d2fe; border-radius: 4px; font-size: 13px;">2000-3000�? <strong>${stats.distribution['2000-3000']}</strong>�?/span>
+                    <span style="padding: 6px 12px; background: #a5b4fc; border-radius: 4px; font-size: 13px;">3000-5000�? <strong>${stats.distribution['3000-5000']}</strong>�?/span>
+                    <span style="padding: 6px 12px; background: #818cf8; color: white; border-radius: 4px; font-size: 13px;">5000+�? <strong>${stats.distribution['5000+']}</strong>�?/span>
+                </div>
+                
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                    <div style="padding: 12px; background: #f0fdf4; border-radius: 8px; border-left: 4px solid #22c55e;">
+                        <div style="color: #64748b; font-size: 12px;">最长章�?/div>
+                        <div style="font-weight: bold; margin-top: 4px;">${stats.longest_chapter?.title || '-'}</div>
+                        <div style="color: #22c55e; font-size: 13px;">${stats.longest_chapter?.char_count || 0} �?/div>
+                    </div>
+                    <div style="padding: 12px; background: #fef2f2; border-radius: 8px; border-left: 4px solid #ef4444;">
+                        <div style="color: #64748b; font-size: 12px;">最短章�?/div>
+                        <div style="font-weight: bold; margin-top: 4px;">${stats.shortest_chapter?.title || '-'}</div>
+                        <div style="color: #ef4444; font-size: 13px;">${stats.shortest_chapter?.char_count || 0} �?/div>
+                    </div>
+                </div>
+                ` : '<div class="info-box">该书籍暂无已爬取的章节数�?/div>'}
+                
+                ${data.detail_status ? `
+                <div style="margin-top: 16px; padding: 12px; border-radius: 8px; ${data.detail_status === 'success' ? 'background: #f0fdf4; border-left: 4px solid #22c55e;' : data.detail_status === 'failed' ? 'background: #fef2f2; border-left: 4px solid #ef4444;' : 'background: #fffbeb; border-left: 4px solid #f59e0b;'}">
+                    <i class="fas ${data.detail_status === 'success' ? 'fa-check-circle' : data.detail_status === 'failed' ? 'fa-times-circle' : 'fa-exclamation-triangle'}" style="color: ${data.detail_status === 'success' ? '#22c55e' : data.detail_status === 'failed' ? '#ef4444' : '#f59e0b'};"></i>
+                    ${data.detail_status === 'success' ? '已自动从网页获取详情并更�? : data.detail_status === 'failed' ? '自动获取详情失败（网络超时或网站不支持）' : '未能从网页提取到有效信息'}
+                </div>
+                ` : ''}
+                
+                ${book.source_url ? `
+                <div style="margin-top: 16px; display: flex; gap: 12px; flex-wrap: wrap;">
+                    <a href="${book.source_url}" target="_blank" class="btn btn-secondary" style="font-size: 13px;">
+                        <i class="fas fa-external-link-alt"></i> 访问原网�?
+                    </a>
+                    ${!book.author ? `
+                    <button class="btn btn-primary" onclick="fetchBookDetail('${book.id}')" style="font-size: 13px;">
+                        <i class="fas fa-sync"></i> 重试获取详情
+                    </button>
+                    ` : ''}
+                </div>
+                ` : ''}
+            </div>
+        `;
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 请求失败�?{error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+async function loadBasicStats() {
+    const result = document.getElementById('basicStatsResult');
+    result.innerHTML = '<div class="loading"><i class="fas fa-spinner"></i> 加载�?..</div>';
+    
+    try {
+        const response = await fetch('/analyze/basic');
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error">${data.error}</div>`;
+            return;
+        }
+        
+        result.innerHTML = `
+            <div class="result-box">
+                <table style="width: 100%; border-collapse: collapse;">
+                    <tr>
+                        <td style="padding: 16px; border-right: 1px solid #e2e8f0; text-align: center;">
+                            <div style="font-size: 28px; font-weight: bold; color: #1e293b;">${data.total_books}</div>
+                            <div style="color: #64748b; margin-top: 4px;">已爬取书�?/div>
+                        </td>
+                        <td style="padding: 16px; border-right: 1px solid #e2e8f0; text-align: center;">
+                            <div style="font-size: 28px; font-weight: bold; color: #1e293b;">${data.total_chapters}</div>
+                            <div style="color: #64748b; margin-top: 4px;">已爬取章�?/div>
+                        </td>
+                        <td style="padding: 16px; border-right: 1px solid #e2e8f0; text-align: center;">
+                            <div style="font-size: 28px; font-weight: bold; color: #1e293b;">${data.books_with_chapters}</div>
+                            <div style="color: #64748b; margin-top: 4px;">有章节的书籍</div>
+                        </td>
+                        <td style="padding: 16px; text-align: center;">
+                            <div style="font-size: 28px; font-weight: bold; color: #1e293b;">${(data.total_chars / 10000).toFixed(1)}�?/div>
+                            <div style="color: #64748b; margin-top: 4px;">已爬取总字�?/div>
+                        </td>
+                    </tr>
+                </table>
+                
+                <div style="margin-top: 20px; padding: 16px; background: #f8fafc; border-radius: 4px; border: 1px solid #e2e8f0;">
+                    <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;">
+                        <div>
+                            <span style="color: #64748b;">平均每本书章节数</span>
+                            <div style="font-size: 18px; font-weight: bold; margin-top: 4px;">${data.avg_chapters_per_book} �?/div>
+                        </div>
+                        <div>
+                            <span style="color: #64748b;">平均每章字数</span>
+                            <div style="font-size: 18px; font-weight: bold; margin-top: 4px;">${data.avg_chars_per_chapter.toLocaleString()} �?/div>
+                        </div>
+                        <div>
+                            <span style="color: #64748b;">无章节书�?/span>
+                            <div style="font-size: 18px; font-weight: bold; margin-top: 4px;">${data.books_without_chapters} �?/div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    } catch (error) {
+        result.innerHTML = `<div class="error">加载失败: ${error.message}</div>`;
+    }
+}
+
+async function loadRanking() {
+    const result = document.getElementById('rankingResult');
+    result.innerHTML = '<div class="loading"><i class="fas fa-spinner"></i> 加载�?..</div>';
+    
+    try {
+        const response = await fetch('/analyze/ranking?limit=10');
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error">${data.error}</div>`;
+            return;
+        }
+        
+        if (data.ranking.length === 0) {
+            result.innerHTML = '<div class="result-box">暂无数据</div>';
+            if (rankingChartInstance) {
+                rankingChartInstance.destroy();
+                rankingChartInstance = null;
+            }
+            return;
+        }
+        
+        result.innerHTML = `
+            <div class="result-box">
+                <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                    <thead style="background: #f8fafc;">
+                        <tr>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #e2e8f0; width: 60px;">排名</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #e2e8f0;">书名</th>
+                            <th style="padding: 10px; text-align: left; border-bottom: 2px solid #e2e8f0; width: 120px;">作�?/th>
+                            <th style="padding: 10px; text-align: center; border-bottom: 2px solid #e2e8f0; width: 80px;">章节�?/th>
+                            <th style="padding: 10px; text-align: right; border-bottom: 2px solid #e2e8f0; width: 100px;">总字�?/th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${data.ranking.map((book, index) => `
+                            <tr style="border-bottom: 1px solid #e2e8f0;">
+                                <td style="padding: 10px;">
+                                    <strong style="color: ${index === 0 ? '#f59e0b' : index === 1 ? '#94a3b8' : index === 2 ? '#cd7f32' : '#64748b'};">${index + 1}</strong>
+                                </td>
+                                <td style="padding: 10px;"><strong>${book.title}</strong></td>
+                                <td style="padding: 10px;">${book.author || '-'}</td>
+                                <td style="padding: 10px; text-align: center;"><strong>${book.chapter_count}</strong></td>
+                                <td style="padding: 10px; text-align: right;">${(book.total_chars / 10000).toFixed(1)}万字</td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+        
+        drawRankingChart(data.ranking);
+        
+    } catch (error) {
+        result.innerHTML = `<div class="error">加载失败: ${error.message}</div>`;
+    }
+}
+
+function drawRankingChart(ranking) {
+    const ctx = document.getElementById('rankingChart');
+    
+    if (!ctx) return;
+    
+    if (rankingChartInstance) {
+        rankingChartInstance.destroy();
+    }
+    
+    const labels = ranking.map((book, index) => {
+        const title = book.title.length > 8 ? book.title.substring(0, 8) + '...' : book.title;
+        return `${index + 1}. ${title}`;
+    });
+    const chapterCounts = ranking.map(book => book.chapter_count);
+    
+    rankingChartInstance = new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: '章节�?,
+                data: chapterCounts,
+                backgroundColor: '#2563eb',
+                borderColor: '#1e40af',
+                borderWidth: 1
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: true,
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    callbacks: {
+                        title: function(context) {
+                            const index = context[0].dataIndex;
+                            return ranking[index].title;
+                        },
+                        label: function(context) {
+                            return '章节�? ' + context.parsed.y + ' �?;
+                        }
+                    }
+                }
+            },
+            scales: {
+                x: {
+                    grid: {
+                        display: false
+                    },
+                    ticks: {
+                        font: {
+                            size: 11
+                        }
+                    }
+                },
+                y: {
+                    beginAtZero: true,
+                    grid: {
+                        color: '#f1f5f9'
+                    },
+                    ticks: {
+                        font: {
+                            size: 11
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+// 收藏相关函数
+async function loadFavorites() {
+    const container = document.getElementById('favoritesListContainer');
+    if (!container) return;
+    
+    container.innerHTML = '<div class="loading" style="display: block;"><i class="fas fa-spinner"></i><p>加载�?..</p></div>';
+    
+    try {
+        const response = await fetch('/favorites', { credentials: 'same-origin' });
+        const data = await response.json();
+        
+        if (data.error) {
+            container.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+        
+        const favorites = data.favorites || [];
+        
+        if (favorites.length === 0) {
+            container.innerHTML = '<div class="info-box">暂无收藏，请在提取结果中点击"收藏"按钮添加</div>';
+            return;
+        }
+        
+        container.innerHTML = `
+            <div style="margin-bottom: 12px; color: var(--text-secondary);">
+                �?<strong>${favorites.length}</strong> 本收�?
+            </div>
+            <div style="max-height: 500px; overflow-y: auto;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                    <thead style="position: sticky; top: 0; background: white;">
+                        <tr style="border-bottom: 2px solid var(--border-color);">
+                            <th style="padding: 8px; text-align: left; width: 50px;">#</th>
+                            <th style="padding: 8px; text-align: left;">标题</th>
+                            <th style="padding: 8px; text-align: left;">分类</th>
+                            <th style="padding: 8px; text-align: left; width: 180px;">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${favorites.map((f, i) => `
+                            <tr style="border-bottom: 1px solid var(--border-color);" id="fav-row-${f.id}">
+                                <td style="padding: 8px;">${i + 1}</td>
+                                <td style="padding: 8px;"><strong>${f.title || '未知'}</strong></td>
+                                <td style="padding: 8px;">${f.category || '-'}</td>
+                                <td style="padding: 8px;">
+                                    <a href="${f.source_url}" target="_blank" class="link" style="font-size: 12px; margin-right: 12px;">
+                                        <i class="fas fa-external-link-alt"></i> 访问
+                                    </a>
+                                    <button class="btn btn-danger" style="padding: 4px 8px; font-size: 12px;" onclick="removeFavorite(${f.id})">
+                                        <i class="fas fa-trash"></i> 移除
+                                    </button>
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        `;
+    } catch (error) {
+        container.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 加载失败�?{error.message}</div>`;
+    }
+}
+
+async function addFavorite(bookId) {
+    try {
+        const response = await fetch('/favorites/add', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ book_id: bookId }),
+            credentials: 'same-origin'
+        });
+        const data = await response.json();
+        
+        if (data.error) {
+            alert('收藏失败�? + data.error);
+            return;
+        }
+        
+        // 更新按钮状�?
+        const btn = document.getElementById(`fav-btn-${bookId}`);
+        if (btn) {
+            btn.innerHTML = '<i class="fas fa-heart"></i> 已收�?;
+            btn.disabled = true;
+            btn.classList.remove('btn-secondary');
+            btn.classList.add('btn-success');
+        }
+    } catch (error) {
+        alert('收藏失败�? + error.message);
+    }
+}
+
+async function removeFavorite(bookId) {
+    if (!confirm('确定要移除此收藏吗？')) return;
+    
+    try {
+        const response = await fetch('/favorites/remove', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ book_id: bookId }),
+            credentials: 'same-origin'
+        });
+        const data = await response.json();
+        
+        if (data.error) {
+            alert('移除失败�? + data.error);
+            return;
+        }
+        
+        // 从列表中移除该行
+        const row = document.getElementById(`fav-row-${bookId}`);
+        if (row) {
+            row.remove();
+        }
+        
+        // 如果列表为空，显示提�?
+        const tbody = document.querySelector('#favoritesListContainer tbody');
+        if (tbody && tbody.children.length === 0) {
+            document.getElementById('favoritesListContainer').innerHTML = 
+                '<div class="info-box">暂无收藏，请在提取结果中点击"收藏"按钮添加</div>';
+        }
+    } catch (error) {
+        alert('移除失败�? + error.message);
+    }
+}
+
+// 收藏搜索相关
+let allFavoritesCache = [];
+
+async function loadFavoritesWithCache() {
+    const container = document.getElementById('favoritesListContainer');
+    if (!container) return;
+    
+    container.innerHTML = '<div class="loading" style="display: block;"><i class="fas fa-spinner"></i><p>加载�?..</p></div>';
+    
+    try {
+        const response = await fetch('/favorites', { credentials: 'same-origin' });
+        const data = await response.json();
+        
+        if (data.error) {
+            container.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return [];
+        }
+        
+        allFavoritesCache = data.favorites || [];
+        return allFavoritesCache;
+    } catch (error) {
+        container.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 加载失败�?{error.message}</div>`;
+        return [];
+    }
+}
+
+function renderFavoritesList(favorites) {
+    const container = document.getElementById('favoritesListContainer');
+    if (!container) return;
+    
+    if (favorites.length === 0) {
+        container.innerHTML = '<div class="info-box">暂无匹配的收�?/div>';
+        return;
+    }
+    
+    container.innerHTML = `
+        <div style="margin-bottom: 12px; color: var(--text-secondary);">
+            �?<strong>${favorites.length}</strong> 本收�?
+        </div>
+        <div style="max-height: 500px; overflow-y: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                <thead style="position: sticky; top: 0; background: white;">
+                    <tr style="border-bottom: 2px solid var(--border-color);">
+                        <th style="padding: 8px; text-align: left; width: 50px;">#</th>
+                        <th style="padding: 8px; text-align: left;">标题</th>
+                        <th style="padding: 8px; text-align: left;">分类</th>
+                        <th style="padding: 8px; text-align: left; width: 180px;">操作</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${favorites.map((f, i) => `
+                        <tr style="border-bottom: 1px solid var(--border-color);" id="fav-row-${f.id}">
+                            <td style="padding: 8px;">${i + 1}</td>
+                            <td style="padding: 8px;"><strong>${f.title || '未知'}</strong></td>
+                            <td style="padding: 8px;">${f.category || '-'}</td>
+                            <td style="padding: 8px;">
+                                <a href="${f.source_url}" target="_blank" class="link" style="font-size: 12px; margin-right: 12px;">
+                                    <i class="fas fa-external-link-alt"></i> 访问
+                                </a>
+                                <button class="btn btn-danger" style="padding: 4px 8px; font-size: 12px;" onclick="removeFavorite(${f.id})">
+                                    <i class="fas fa-trash"></i> 移除
+                                </button>
+                            </td>
+                        </tr>
+                    `).join('')}
+                </tbody>
+            </table>
+        </div>
+    `;
+}
+
+async function searchFavorites() {
+    const keyword = (document.getElementById('favoriteSearchKeyword')?.value || '').trim().toLowerCase();
+    
+    if (allFavoritesCache.length === 0) {
+        await loadFavoritesWithCache();
+    }
+    
+    if (!keyword) {
+        renderFavoritesList(allFavoritesCache);
+        return;
+    }
+    
+    const filtered = allFavoritesCache.filter(f => 
+        (f.title || '').toLowerCase().includes(keyword) ||
+        (f.category || '').toLowerCase().includes(keyword) ||
+        (f.author || '').toLowerCase().includes(keyword)
+    );
+    
+    renderFavoritesList(filtered);
+}
+
+function clearFavoriteSearch() {
+    const input = document.getElementById('favoriteSearchKeyword');
+    if (input) input.value = '';
+    renderFavoritesList(allFavoritesCache);
+}
+
+// 重写 loadFavorites 使用缓存
+async function loadFavorites() {
+    await loadFavoritesWithCache();
+    const input = document.getElementById('favoriteSearchKeyword');
+    if (input) input.value = '';
+    renderFavoritesList(allFavoritesCache);
+}
+
+// 渲染带收藏按钮的小说列表
+function renderNovelsWithFavorite(novels, limit) {
+    const displayNovels = limit > 0 ? novels.slice(0, limit) : novels;
+    
+    return `
+        <div class="result-box">
+            <strong>小说列表�?/strong>（显�?${displayNovels.length} / ${novels.length} 条）<br><br>
+            <div style="max-height: 400px; overflow-y: auto;">
+                <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                    <thead style="position: sticky; top: 0; background: white;">
+                        <tr style="border-bottom: 2px solid var(--border-color);">
+                            <th style="padding: 8px; text-align: left; width: 50px;">#</th>
+                            <th style="padding: 8px; text-align: left;">标题</th>
+                            <th style="padding: 8px; text-align: left; width: 180px;">操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        ${displayNovels.map((n, i) => `
+                            <tr style="border-bottom: 1px solid var(--border-color);">
+                                <td style="padding: 8px;">${i + 1}</td>
+                                <td style="padding: 8px;"><strong>${n.title}</strong></td>
+                                <td style="padding: 8px;">
+                                    <a href="${n.url}" target="_blank" class="link" style="font-size: 12px; margin-right: 8px;">
+                                        <i class="fas fa-external-link-alt"></i> 访问
+                                    </a>
+                                    ${n.book_id ? `
+                                        <button class="btn btn-secondary" id="fav-btn-${n.book_id}" style="padding: 4px 8px; font-size: 12px;" onclick="addFavorite(${n.book_id})">
+                                            <i class="fas fa-heart"></i> 收藏
+                                        </button>
+                                    ` : ''}
+                                </td>
+                            </tr>
+                        `).join('')}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+}

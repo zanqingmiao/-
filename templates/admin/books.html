@@ -1,0 +1,980 @@
+{% extends "admin/base.html" %}
+
+{% block page_title %}书籍管理{% endblock %}
+
+{% block content %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2.1.0/dist/echarts-wordcloud.min.js"></script>
+
+<div class="books-management">
+    <!-- 书籍统计 -->
+    <div class="stats-grid">
+        <div class="stat-card">
+            <div class="stat-icon books">
+                <i class="fas fa-book"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalBooks">-</div>
+                <div class="stat-label">总书籍数</div>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon users">
+                <i class="fas fa-plus-circle"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="newBooks">-</div>
+                <div class="stat-label">本月新增</div>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon downloads">
+                <i class="fas fa-tags"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalCategories">-</div>
+                <div class="stat-label">分类数量</div>
+            </div>
+        </div>
+        
+        <div class="stat-card">
+            <div class="stat-icon favorites">
+                <i class="fas fa-list"></i>
+            </div>
+            <div class="stat-content">
+                <div class="stat-number" id="totalChapters">-</div>
+                <div class="stat-label">总章节数</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 搜索和筛选 -->
+    <div class="books-controls">
+        <div class="search-section">
+            <div class="search-input-group">
+                <input type="text" id="searchKeyword" class="search-input" placeholder="搜索书名或作者..." onkeypress="if(event.key==='Enter') searchBooks()">
+                <button class="search-btn" onclick="searchBooks()">
+                    <i class="fas fa-search"></i>
+                    搜索
+                </button>
+            </div>
+            
+            <div class="search-filters">
+                <div class="filter-group">
+                    <label class="filter-label">分类筛选</label>
+                    <select id="categoryFilter" class="filter-select" onchange="filterBooks()">
+                        <option value="">全部分类</option>
+                    </select>
+                </div>
+                
+                <div class="filter-group">
+                    <label class="filter-label">状态筛选</label>
+                    <select id="statusFilter" class="filter-select" onchange="filterBooks()">
+                        <option value="">全部状态</option>
+                        <option value="连载">连载中</option>
+                        <option value="完本">已完本</option>
+                    </select>
+                </div>
+                
+                <button class="filter-reset-btn" onclick="resetFilters()">
+                    <i class="fas fa-undo"></i>
+                    重置
+                </button>
+            </div>
+        </div>
+        
+    </div>
+
+    <!-- 书籍列表 -->
+    <div class="books-table-container">
+        <div class="table-header">
+            <h3>书籍列表</h3>
+            <div class="table-actions">
+                <button class="btn btn-outline" onclick="loadBooks()">
+                    <i class="fas fa-sync"></i>
+                    刷新
+                </button>
+            </div>
+        </div>
+        
+        <div class="table-wrapper">
+            <table class="books-table">
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>书名</th>
+                        <th>作者</th>
+                        <th>分类</th>
+                        <th>状态</th>
+                        <th>章节数</th>
+                        <th>字数</th>
+                        <th>更新时间</th>
+                        <th>操作</th>
+                    </tr>
+                </thead>
+                <tbody id="booksTableBody">
+                    <tr>
+                        <td colspan="9" class="loading-cell">
+                            <div class="loading-placeholder">
+                                <i class="fas fa-spinner fa-spin"></i>
+                                <span>加载中...</span>
+                            </div>
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        
+        <!-- 分页 -->
+        <div class="pagination" id="booksPagination" style="display: none;">
+            <button class="pagination-btn" id="prevPage" onclick="changePage(-1)" disabled>
+                <i class="fas fa-chevron-left"></i>
+                上一页
+            </button>
+            <span class="pagination-info" id="pageInfo">1 / 1</span>
+            <button class="pagination-btn" id="nextPage" onclick="changePage(1)" disabled>
+                下一页
+                <i class="fas fa-chevron-right"></i>
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- 文本分析模态框 -->
+<div id="textAnalysisModal" class="modal" style="display: none;">
+    <div class="modal-content" style="max-width: 800px; width: 90%;">
+        <div class="modal-header">
+            <h3 id="analysisModalTitle">书籍文本分析</h3>
+            <button class="close-btn" onclick="closeTextAnalysisModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="analysisModalBody">
+            <div class="loading-placeholder">
+                <i class="fas fa-spinner fa-spin"></i>
+                <span>正在分析文本...</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2.1.0/dist/echarts-wordcloud.min.js"></script>
+
+<script>
+let books = [];
+let filteredBooks = [];
+let currentPage = 1;
+let totalPages = 1;
+
+// 页面加载时执行
+document.addEventListener('DOMContentLoaded', function() {
+    loadBooks();
+    loadStats();
+});
+
+// 加载书籍列表
+async function loadBooks(page = 1) {
+    try {
+        const params = new URLSearchParams({
+            page: page,
+            per_page: 20,
+            keyword: document.getElementById('searchKeyword').value.trim()
+        });
+        
+        const response = await api.get(`/api/books?${params}`);
+        books = response.items || [];
+        filteredBooks = [...books];
+        currentPage = page;
+        totalPages = response.total_pages || 1;
+        
+        displayBooks();
+        updatePagination();
+        updateCategoryFilter();
+        
+    } catch (error) {
+        console.error('加载书籍列表失败:', error);
+        showMessage('加载书籍列表失败: ' + error.message, 'error');
+        document.getElementById('booksTableBody').innerHTML = `
+            <tr>
+                <td colspan="9" class="error-cell">
+                    <div class="error-state">
+                        <i class="fas fa-exclamation-triangle"></i>
+                        <span>加载失败</span>
+                    </div>
+                </td>
+            </tr>
+        `;
+    }
+}
+
+// 加载统计信息
+async function loadStats() {
+    try {
+        const response = await api.get('/api/admin/stats');
+        document.getElementById('totalBooks').textContent = response.total_books || 0;
+        document.getElementById('newBooks').textContent = response.new_books_this_month || 0;
+        document.getElementById('totalCategories').textContent = response.total_categories || 0;
+        document.getElementById('totalChapters').textContent = response.total_chapters || 0;
+    } catch (error) {
+        console.error('加载统计信息失败:', error);
+    }
+}
+
+// 更新分类筛选器
+function updateCategoryFilter() {
+    const categories = [...new Set(books.map(book => book.category).filter(Boolean))];
+    const select = document.getElementById('categoryFilter');
+    
+    // 保存当前选择
+    const currentValue = select.value;
+    
+    // 清空现有选项（保留"全部分类"）
+    select.innerHTML = '<option value="">全部分类</option>';
+    
+    // 添加分类选项
+    categories.forEach(category => {
+        const option = document.createElement('option');
+        option.value = category;
+        option.textContent = category;
+        select.appendChild(option);
+    });
+    
+    // 恢复选择
+    select.value = currentValue;
+}
+
+// 显示书籍列表
+function displayBooks() {
+    const tbody = document.getElementById('booksTableBody');
+    
+    if (filteredBooks.length === 0) {
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="9" class="empty-cell">
+                    <div class="empty-state">
+                        <i class="fas fa-book"></i>
+                        <span>暂无书籍</span>
+                    </div>
+                </td>
+            </tr>
+        `;
+        return;
+    }
+    
+    tbody.innerHTML = filteredBooks.map(book => `
+        <tr>
+            <td>${book.id}</td>
+            <td>
+                <div class="book-info">
+                    <i class="fas fa-book"></i>
+                    <span class="book-title">${book.title}</span>
+                </div>
+            </td>
+            <td>${book.author || '-'}</td>
+            <td>
+                ${book.category ? `<span class="category-badge">${book.category}</span>` : '-'}
+            </td>
+            <td>
+                ${book.status ? `<span class="status-badge">${book.status}</span>` : '-'}
+            </td>
+            <td>${book.chapter_count || 0}</td>
+            <td>${book.word_count ? formatNumber(book.word_count) : '-'}</td>
+            <td>${formatDate(book.updated_at)}</td>
+            <td>
+                <div class="action-buttons">
+                    <button class="btn btn-sm btn-outline" onclick="viewBook(${book.id})" title="查看详情">
+                        <i class="fas fa-eye"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline" onclick="editBook(${book.id})" title="编辑信息">
+                        <i class="fas fa-edit"></i>
+                    </button>
+                    <button class="btn btn-sm btn-outline" onclick="showTextAnalysis(${book.id})" title="文本分析">
+                        <i class="fas fa-chart-pie"></i>
+                    </button>
+                    <button class="btn btn-sm btn-danger" onclick="deleteBook(${book.id})" title="删除书籍">
+                        <i class="fas fa-trash"></i>
+                    </button>
+                </div>
+            </td>
+        </tr>
+    `).join('');
+}
+
+// 更新分页
+function updatePagination() {
+    const pagination = document.getElementById('booksPagination');
+    const pageInfo = document.getElementById('pageInfo');
+    const prevBtn = document.getElementById('prevPage');
+    const nextBtn = document.getElementById('nextPage');
+    
+    if (totalPages > 1) {
+        pagination.style.display = 'flex';
+        pageInfo.textContent = `${currentPage} / ${totalPages}`;
+        prevBtn.disabled = currentPage <= 1;
+        nextBtn.disabled = currentPage >= totalPages;
+    } else {
+        pagination.style.display = 'none';
+    }
+}
+
+// 切换页面
+function changePage(direction) {
+    const newPage = currentPage + direction;
+    if (newPage >= 1 && newPage <= totalPages) {
+        loadBooks(newPage);
+    }
+}
+
+// 搜索书籍
+function searchBooks() {
+    loadBooks(1);
+}
+
+// 筛选书籍
+function filterBooks() {
+    const categoryFilter = document.getElementById('categoryFilter').value;
+    const statusFilter = document.getElementById('statusFilter').value;
+    
+    filteredBooks = books.filter(book => {
+        const matchCategory = !categoryFilter || book.category === categoryFilter;
+        const matchStatus = !statusFilter || book.status === statusFilter;
+        
+        return matchCategory && matchStatus;
+    });
+    
+    displayBooks();
+}
+
+// 重置筛选
+function resetFilters() {
+    document.getElementById('searchKeyword').value = '';
+    document.getElementById('categoryFilter').value = '';
+    document.getElementById('statusFilter').value = '';
+    
+    filteredBooks = [...books];
+    displayBooks();
+}
+
+// 查看书籍
+function viewBook(bookId) {
+    window.open(`/book/${bookId}`, '_blank');
+}
+
+// 编辑书籍
+function editBook(bookId) {
+    showMessage('编辑功能开发中...', 'info');
+}
+
+// 删除书籍
+function deleteBook(bookId) {
+    const book = books.find(b => b.id === bookId);
+    if (!book) return;
+    
+    if (confirm(`确定要删除书籍《${book.title}》吗？此操作不可恢复。`)) {
+        showMessage('删除功能开发中...', 'info');
+    }
+}
+
+// 文本分析相关
+function showTextAnalysis(bookId) {
+    const modal = document.getElementById('textAnalysisModal');
+    const title = document.getElementById('analysisModalTitle');
+    const body = document.getElementById('analysisModalBody');
+    
+    modal.style.display = 'block';
+    body.innerHTML = `
+        <div style="text-align: center; padding: 40px;">
+            <i class="fas fa-spinner fa-spin fa-2x"></i>
+            <p style="margin-top: 10px;">正在分析文本数据...</p>
+        </div>
+    `;
+    
+    // 调用API获取分析数据
+    fetch(`/api/admin/books/${bookId}/analysis`)
+        .then(res => res.json())
+        .then(data => {
+            if (data.error) {
+                body.innerHTML = `<div class="error-msg">${data.error}</div>`;
+                return;
+            }
+            renderAnalysisResult(data);
+        })
+        .catch(err => {
+            body.innerHTML = `<div class="error-msg">分析失败: ${err.message}</div>`;
+        });
+}
+
+function closeTextAnalysisModal() {
+    document.getElementById('textAnalysisModal').style.display = 'none';
+}
+
+function renderAnalysisResult(data) {
+    const body = document.getElementById('analysisModalBody');
+    document.getElementById('analysisModalTitle').textContent = `文本分析 - ${data.book_title}`;
+    
+    body.innerHTML = `
+        <!-- 整体统计 -->
+        <div class="analysis-stats-bar">
+            <div class="stat-item">
+                <div class="stat-value">${formatNumber(data.stats.total_chars)}</div>
+                <div class="stat-label">总字数</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">${formatNumber(data.stats.avg_chars)}</div>
+                <div class="stat-label">平均章节字数</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">${data.stats.estimated_time} 分钟</div>
+                <div class="stat-label">预估阅读时间</div>
+            </div>
+            <div class="stat-item">
+                <div class="stat-value">${data.stats.chapter_count}</div>
+                <div class="stat-label">总章节数</div>
+            </div>
+        </div>
+
+        <!-- 情感分析 -->
+        <div class="analysis-card" style="margin-bottom: 20px; padding: 15px;">
+            <div style="display: flex; align-items: center; justify-content: space-between;">
+                <h4 style="margin:0"><i class="fas fa-heart"></i> 情感倾向分析 (基于前20章)</h4>
+                <div style="text-align: right;">
+                    <span style="font-size: 18px; font-weight: bold; color: ${getSentimentColor(data.sentiment.score)}">
+                        ${data.sentiment.label}
+                    </span>
+                    <span style="color: #666; font-size: 12px; margin-left: 8px;">(情感指数: ${data.sentiment.score})</span>
+                </div>
+            </div>
+            <div style="margin-top: 15px; background: #f3f4f6; height: 12px; border-radius: 6px; position: relative; overflow: hidden;">
+                <!-- 中心线 -->
+                <div style="position: absolute; left: 50%; height: 100%; width: 2px; background: #d1d5db; transform: translateX(-50%);"></div>
+                <!-- 进度条 -->
+                <div style="height: 100%; background: ${getSentimentColor(data.sentiment.score)}; 
+                            width: ${Math.min(Math.abs(data.sentiment.score) * 50, 50)}%; 
+                            position: absolute;
+                            left: 50%;
+                            margin-left: ${data.sentiment.score > 0 ? '0' : '-' + Math.min(Math.abs(data.sentiment.score) * 50, 50) + '%'};
+                            border-radius: 4px;">
+                </div>
+            </div>
+            <div style="display: flex; justify-content: space-between; font-size: 12px; color: #6b7280; margin-top: 8px;">
+                <span>消极 (${data.sentiment.neg} 词)</span>
+                <span>中性</span>
+                <span>积极 (${data.sentiment.pos} 词)</span>
+            </div>
+        </div>
+
+        <!-- 章节字数趋势 -->
+        <div class="analysis-card" style="margin-bottom: 20px;">
+            <h4><i class="fas fa-chart-line"></i> 章节字数趋势</h4>
+            <div style="height: 250px;">
+                <canvas id="chapterChart"></canvas>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+            <!-- 高频词 Top 20 -->
+            <div class="analysis-card">
+                <h4><i class="fas fa-list-ol"></i> 高频词 Top 20</h4>
+                <div style="height: 300px; overflow-y: auto;">
+                    <table class="simple-table">
+                        <thead>
+                            <tr><th>词语</th><th>频次</th></tr>
+                        </thead>
+                        <tbody>
+                            ${data.top_words.map(w => `
+                                <tr>
+                                    <td>${w.word}</td>
+                                    <td>${w.count}</td>
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <!-- 关键词分析 -->
+            <div class="analysis-card">
+                <h4><i class="fas fa-key"></i> 关键词权重 (TF-IDF)</h4>
+                <div style="height: 300px;">
+                    <canvas id="keywordsChart"></canvas>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 词云图 -->
+        <div class="analysis-card" style="margin-top: 20px;">
+            <h4><i class="fas fa-cloud"></i> 词云图</h4>
+            <div id="wordCloudChart" style="height: 400px; width: 100%;"></div>
+        </div>
+    `;
+    
+    // 渲染章节字数趋势图
+    if (data.chapter_distribution && data.chapter_distribution.length > 0) {
+        const ctxChap = document.getElementById('chapterChart').getContext('2d');
+        new Chart(ctxChap, {
+            type: 'line',
+            data: {
+                labels: data.chapter_distribution.map(d => d.chapter),
+                datasets: [{
+                    label: '章节字数',
+                    data: data.chapter_distribution.map(d => d.chars),
+                    borderColor: '#3b82f6',
+                    backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                    borderWidth: 2,
+                    fill: true,
+                    tension: 0.4,
+                    pointRadius: 2,
+                    pointHoverRadius: 4
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            title: (ctx) => {
+                                const idx = ctx[0].dataIndex;
+                                return `第 ${data.chapter_distribution[idx].chapter} 章`;
+                            },
+                            label: (ctx) => {
+                                const idx = ctx.dataIndex;
+                                return `${data.chapter_distribution[idx].title}: ${ctx.formattedValue} 字`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: { 
+                        beginAtZero: true,
+                        title: { display: true, text: '字数' }
+                    },
+                    x: {
+                        title: { display: true, text: '章节' }
+                    }
+                }
+            }
+        });
+    }
+    
+    // 渲染关键词柱状图
+    const ctx = document.getElementById('keywordsChart').getContext('2d');
+    new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: data.keywords.map(k => k.word),
+            datasets: [{
+                label: '权重',
+                data: data.keywords.map(k => k.weight),
+                backgroundColor: 'rgba(54, 162, 235, 0.6)'
+            }]
+        },
+        options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } }
+        }
+    });
+    
+    // 渲染词云图 (使用 ECharts)
+    if (typeof echarts !== 'undefined') {
+        const chartDom = document.getElementById('wordCloudChart');
+        const myChart = echarts.init(chartDom);
+        const option = {
+            tooltip: {},
+            series: [{
+                type: 'wordCloud',
+                gridSize: 2,
+                sizeRange: [12, 50],
+                rotationRange: [-90, 90],
+                shape: 'pentagon',
+                width: 600,
+                height: 400,
+                drawOutOfBound: false,
+                textStyle: {
+                    color: function () {
+                        return 'rgb(' + [
+                            Math.round(Math.random() * 160),
+                            Math.round(Math.random() * 160),
+                            Math.round(Math.random() * 160)
+                        ].join(',') + ')';
+                    }
+                },
+                emphasis: {
+                    textStyle: {
+                        shadowBlur: 10,
+                        shadowColor: '#333'
+                    }
+                },
+                data: data.word_cloud
+            }]
+        };
+        // 注意：ECharts 默认不包含 wordCloud 扩展，如果加载失败则显示提示
+        // 这里假设已经引入了 echarts-wordcloud 或者使用散点图模拟
+        // 为了简化，如果没有 wordCloud 扩展，可以回退到简单的散点图或者提示用户
+        // 由于 wordcloud 是扩展包，这里我们使用 echarts 基础散点图模拟词云效果，或者尝试加载扩展脚本
+        // 实际上 ECharts 5+ 需要引入 echarts-wordcloud.min.js
+        // 我们在页面顶部尝试引入
+        
+        // 简单检测是否支持 wordCloud
+        try {
+            myChart.setOption(option);
+        } catch (e) {
+            console.warn("WordCloud extension not loaded, falling back to basic chart or text.");
+            chartDom.innerHTML = "<div style='text-align:center; padding-top:150px; color:#999;'>词云插件加载失败，请检查网络或配置</div>";
+        }
+    }
+}
+
+// 格式化数字
+function formatNumber(num) {
+    if (num >= 10000) {
+        return (num / 10000).toFixed(1) + '万';
+    }
+    return num.toLocaleString();
+}
+
+function getSentimentColor(score) {
+    if (score > 0.1) return '#10b981'; // Green
+    if (score < -0.1) return '#ef4444'; // Red
+    return '#6b7280'; // Gray
+}
+
+// 格式化日期
+function formatDate(dateStr) {
+    if (!dateStr) return '-';
+    
+    const date = new Date(dateStr);
+    return date.toLocaleDateString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+    });
+}
+</script>
+
+<style>
+/* 书籍管理页面特定样式 */
+.books-management {
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+.books-controls {
+    margin-bottom: var(--spacing-lg);
+}
+
+.books-table-container {
+    background: var(--bg-primary);
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-lg);
+    overflow: hidden;
+}
+
+.table-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--spacing-lg);
+    border-bottom: 1px solid var(--border-color);
+}
+
+.table-header h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.table-wrapper {
+    overflow-x: auto;
+}
+
+.books-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 1000px;
+}
+
+.books-table th,
+.books-table td {
+    padding: 12px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.books-table th {
+    background: var(--bg-tertiary);
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+}
+
+.books-table tbody tr:hover {
+    background: var(--bg-secondary);
+}
+
+.book-info {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-sm);
+}
+
+.book-info i {
+    color: var(--text-muted);
+}
+
+.book-title {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.category-badge,
+.status-badge {
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--bg-tertiary);
+    color: var(--text-secondary);
+}
+
+.category-badge {
+    background: #dbeafe;
+    color: var(--primary-color);
+}
+
+.action-buttons {
+    display: flex;
+    gap: var(--spacing-xs);
+}
+
+.loading-cell,
+.empty-cell,
+.error-cell {
+    text-align: center;
+    padding: var(--spacing-xl);
+}
+
+.pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spacing-md);
+    padding: var(--spacing-lg);
+    border-top: 1px solid var(--border-color);
+}
+
+.pagination-btn {
+    display: flex;
+    align-items: center;
+    gap: var(--spacing-xs);
+    padding: 8px 16px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-primary);
+    color: var(--text-secondary);
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.pagination-btn:hover:not(:disabled) {
+    background: var(--primary-color);
+    color: white;
+    border-color: var(--primary-color);
+}
+
+.pagination-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.pagination-info {
+    color: var(--text-secondary);
+    font-size: 14px;
+}
+
+/* 质量检测工具栏 */
+.quality-toolbar {
+    display: flex;
+    gap: var(--spacing-sm);
+    margin-top: var(--spacing-md);
+    padding-top: var(--spacing-md);
+    border-top: 1px solid var(--border-color);
+}
+
+/* 质量状态徽章 */
+.quality-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    font-size: 12px;
+    font-weight: 500;
+}
+
+.quality-badge.good {
+    background: #d1fae5;
+    color: #059669;
+}
+
+.quality-badge.warning {
+    background: #fef3c7;
+    color: #d97706;
+}
+
+.quality-badge.error {
+    background: #fee2e2;
+    color: #dc2626;
+}
+
+.quality-badge.checking {
+    background: #e0e7ff;
+    color: #4f46e5;
+}
+
+.quality-badge.unknown {
+    background: var(--bg-tertiary);
+    color: var(--text-muted);
+}
+
+/* 响应式设计 */
+@media (max-width: 768px) {
+    .table-header {
+        flex-direction: column;
+        gap: var(--spacing-md);
+        align-items: stretch;
+    }
+    
+    .books-table {
+        font-size: 14px;
+    }
+    
+    .books-table th,
+    .books-table td {
+        padding: 8px 12px;
+    }
+    
+    .action-buttons {
+        flex-direction: column;
+    }
+}
+
+/* 模态框样式 */
+.modal {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.5);
+    z-index: 1000;
+    overflow-y: auto;
+}
+
+.modal-content {
+    position: relative;
+    background-color: #fff;
+    margin: 50px auto;
+    padding: 0;
+    border-radius: 8px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+}
+
+.modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 24px;
+    border-bottom: 1px solid #eee;
+}
+
+.modal-header h3 {
+    margin: 0;
+    font-size: 18px;
+}
+
+.close-btn {
+    background: none;
+    border: none;
+    font-size: 24px;
+    cursor: pointer;
+    color: #999;
+}
+
+.close-btn:hover {
+    color: #333;
+}
+
+.modal-body {
+    padding: 24px;
+}
+
+.analysis-card {
+    background: #f8f9fa;
+    border-radius: 8px;
+    padding: 16px;
+    border: 1px solid #eee;
+}
+
+.analysis-card h4 {
+    margin-top: 0;
+    margin-bottom: 16px;
+    color: #333;
+    border-bottom: 2px solid #e2e8f0;
+    padding-bottom: 8px;
+}
+
+.simple-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.simple-table th, .simple-table td {
+    padding: 8px;
+    text-align: left;
+    border-bottom: 1px solid #ddd;
+}
+
+.simple-table th {
+    background-color: #eee;
+}
+
+.analysis-stats-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 24px;
+}
+
+.analysis-stats-bar .stat-item {
+    background: #f0f9ff;
+    padding: 16px;
+    border-radius: 8px;
+    text-align: center;
+    border: 1px solid #bae6fd;
+}
+
+.analysis-stats-bar .stat-value {
+    font-size: 20px;
+    font-weight: bold;
+    color: #0284c7;
+    margin-bottom: 4px;
+}
+
+.analysis-stats-bar .stat-label {
+    font-size: 12px;
+    color: #64748b;
+}
+</style>
+{% endblock %}

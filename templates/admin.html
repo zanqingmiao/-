@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>管理后台 - 小说数据统计分析平台</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-container">
+            <div class="navbar-brand">
+                <i class="fas fa-shield-halved"></i>
+                <span>管理后台</span>
+            </div>
+            <div class="navbar-menu" style="align-items:center;">
+                <a href="/" style="text-decoration:none;">
+                    <i class="fas fa-arrow-left"></i> 返回首页
+                </a>
+                <a href="#" onclick="logoutUser()" id="navbarLogoutLink">
+                    <i class="fas fa-right-from-bracket"></i> 退出
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="main-container" style="grid-template-columns: 1fr;">
+        <main class="content">
+            <div class="page active">
+                <div class="page-header">
+                    <h1><i class="fas fa-gauge"></i> 仪表盘</h1>
+                    <p>查看核心指标、趋势与审计日志</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-chart-simple"></i>
+                        <h2>核心指标</h2>
+                        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                            <label style="font-size: 12px; color: var(--text-secondary);">趋势天数</label>
+                            <input id="daysInput" type="number" min="1" max="90" value="14" class="form-input" style="width: 120px; height: 38px;">
+                            <button class="btn btn-secondary" onclick="reloadAll()" style="height: 38px;">
+                                <i class="fas fa-rotate"></i> 刷新
+                            </button>
+                        </div>
+                    </div>
+
+                    <div id="summaryGrid" style="padding: 16px;"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-wave-square"></i>
+                        <h2>趋势</h2>
+                    </div>
+                    <div style="padding: 20px; background: #f8fafc; border-radius: 8px; margin: 16px;">
+                        <canvas id="trendChart" style="max-height: 360px;"></canvas>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-list"></i>
+                        <h2>最近下载记录</h2>
+                    </div>
+                    <div id="downloadsTable" style="padding: 16px;"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-clipboard-list"></i>
+                        <h2>最近用户事件</h2>
+                    </div>
+                    <div id="eventsTable" style="padding: 16px;"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-users"></i>
+                        <h2>用户管理</h2>
+                        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                            <input id="userKeyword" class="form-input" placeholder="搜索用户名" style="width: 240px; height: 38px;">
+                            <button class="btn btn-secondary" onclick="loadUsers(0)" style="height: 38px;">
+                                <i class="fas fa-magnifying-glass"></i> 查询
+                            </button>
+                        </div>
+                    </div>
+                    <div id="usersTable" style="padding: 16px;"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-triangle-exclamation"></i>
+                        <h2>数据质量 / 异常监控</h2>
+                        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                            <button class="btn btn-secondary" onclick="loadQuality()" style="height: 38px;">
+                                <i class="fas fa-rotate"></i> 刷新
+                            </button>
+                        </div>
+                    </div>
+                    <div id="qualityPanel" style="padding: 16px;"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-calendar-days"></i>
+                        <h2>运营日报（按天）</h2>
+                        <div style="margin-left:auto; display:flex; gap:8px; align-items:center;">
+                            <label style="font-size: 12px; color: var(--text-secondary);">天数</label>
+                            <input id="dailyDays" type="number" min="1" max="365" value="30" class="form-input" style="width: 120px; height: 38px;">
+                            <a id="dailyCsvLink" class="btn btn-success" href="#" style="height: 38px; text-decoration:none; display:inline-flex; align-items:center; gap:8px;">
+                                <i class="fas fa-file-csv"></i> 导出CSV
+                            </a>
+                            <button class="btn btn-secondary" onclick="loadDaily()" style="height: 38px;">
+                                <i class="fas fa-rotate"></i> 刷新
+                            </button>
+                        </div>
+                    </div>
+                    <div style="padding: 20px; background: #f8fafc; border-radius: 8px; margin: 16px;">
+                        <canvas id="dailyChart" style="max-height: 360px;"></canvas>
+                    </div>
+                    <div id="dailyTable" style="padding: 16px;"></div>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-filter"></i>
+                        <h2>审计查询</h2>
+                        <div style="margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap: wrap;">
+                            <select id="auditType" class="form-input" style="width: 220px; height: 38px;">
+                                <option value="">全部类型</option>
+                                <option value="admin_user_ban">admin_user_ban</option>
+                                <option value="admin_user_admin">admin_user_admin</option>
+                                <option value="admin_user_reset_password">admin_user_reset_password</option>
+                                <option value="favorite_add">favorite_add</option>
+                                <option value="favorite_remove">favorite_remove</option>
+                                <option value="download">download</option>
+                                <option value="login">login</option>
+                                <option value="logout">logout</option>
+                                <option value="register">register</option>
+                            </select>
+                            <input id="auditKeyword" class="form-input" placeholder="关键字（用户/meta）" style="width: 260px; height: 38px;">
+                            <button class="btn btn-secondary" onclick="loadAudit()" style="height: 38px;">
+                                <i class="fas fa-magnifying-glass"></i> 查询
+                            </button>
+                        </div>
+                    </div>
+                    <div id="auditTable" style="padding: 16px;"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script>
+        let trendChart = null;
+        let dailyChart = null;
+        let usersOffset = 0;
+        const usersLimit = 50;
+
+        function renderEventsTableInto(el, rows) {
+            const items = rows || [];
+            el.innerHTML = `
+                <div class="result-box">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                        <thead>
+                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                <th style="padding: 8px; text-align: left; width: 60px;">ID</th>
+                                <th style="padding: 8px; text-align: left; width: 140px;">用户</th>
+                                <th style="padding: 8px; text-align: left; width: 180px;">类型</th>
+                                <th style="padding: 8px; text-align: left;">Meta</th>
+                                <th style="padding: 8px; text-align: left; width: 160px;">时间</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${items.length ? items.map(r => `
+                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                    <td style="padding: 8px;">${r.id}</td>
+                                    <td style="padding: 8px;">${r.username || (r.user_id ? ('#' + r.user_id) : '-')}</td>
+                                    <td style="padding: 8px;">${r.event_type || ''}</td>
+                                    <td style="padding: 8px; white-space: pre-wrap; word-break: break-word;">${r.meta || ''}</td>
+                                    <td style="padding: 8px;">${r.created_at || ''}</td>
+                                </tr>
+                            `).join('') : `
+                                <tr><td colspan="5" style="padding: 16px; text-align:center; color: var(--text-secondary);">暂无记录</td></tr>
+                            `}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        async function logoutUser() {
+            try {
+                const response = await fetch('/logout', { method: 'POST', credentials: 'same-origin' });
+                const data = await response.json();
+                if (!response.ok || data.error) {
+                    alert(data.error || '退出失败');
+                    return;
+                }
+                window.location.href = '/login';
+            } catch (e) {
+                alert('退出失败：' + e.message);
+            }
+        }
+
+        async function loadUsers(offset) {
+            usersOffset = Number(offset || 0);
+            const kw = (document.getElementById('userKeyword')?.value || '').trim();
+            const url = new URL('/admin/users', window.location.origin);
+            url.searchParams.set('limit', String(usersLimit));
+            url.searchParams.set('offset', String(usersOffset));
+            if (kw) url.searchParams.set('keyword', kw);
+            const resp = await fetch(url.toString(), { credentials: 'same-origin' });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '加载用户失败');
+                return;
+            }
+            renderUsersTable({ ...data, offset: usersOffset });
+        }
+
+        function renderUsersTable(data) {
+            const el = document.getElementById('usersTable');
+            if (!el) return;
+            const items = (data && data.items) ? data.items : [];
+            const total = Number(data && data.total ? data.total : 0);
+
+            el.innerHTML = `
+                <div style="margin-bottom: 10px; color: var(--text-secondary); font-size: 12px;">
+                    共 ${total} 人，当前显示 ${items.length} 人（offset=${data.offset || 0}）
+                </div>
+                <div class="result-box">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                        <thead>
+                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                <th style="padding: 8px; text-align: left; width: 60px;">ID</th>
+                                <th style="padding: 8px; text-align: left;">用户名</th>
+                                <th style="padding: 8px; text-align: left; width: 90px;">管理员</th>
+                                <th style="padding: 8px; text-align: left; width: 90px;">封禁</th>
+                                <th style="padding: 8px; text-align: left; width: 170px;">注册时间</th>
+                                <th style="padding: 8px; text-align: left; width: 320px;">操作</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${items.length ? items.map(u => `
+                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                    <td style="padding: 8px;">${u.id}</td>
+                                    <td style="padding: 8px;"><strong>${u.username}</strong></td>
+                                    <td style="padding: 8px;">${Number(u.is_admin) === 1 ? '是' : '否'}</td>
+                                    <td style="padding: 8px;">${Number(u.is_banned) === 1 ? '是' : '否'}</td>
+                                    <td style="padding: 8px;">${u.created_at || ''}</td>
+                                    <td style="padding: 8px; display:flex; gap:8px; flex-wrap: wrap;">
+                                        <button class="btn btn-secondary" onclick="toggleAdmin(${u.id}, ${Number(u.is_admin) !== 1})" style="font-size: 12px; padding: 6px 10px;">
+                                            <i class="fas fa-user-shield"></i> ${Number(u.is_admin) === 1 ? '取消管理员' : '设为管理员'}
+                                        </button>
+                                        <button class="btn btn-warning" onclick="toggleBan(${u.id}, ${Number(u.is_banned) !== 1})" style="font-size: 12px; padding: 6px 10px;">
+                                            <i class="fas fa-ban"></i> ${Number(u.is_banned) === 1 ? '解封' : '封禁'}
+                                        </button>
+                                        <button class="btn btn-primary" onclick="resetPassword(${u.id})" style="font-size: 12px; padding: 6px 10px;">
+                                            <i class="fas fa-key"></i> 重置密码
+                                        </button>
+                                    </td>
+                                </tr>
+                            `).join('') : `
+                                <tr><td colspan="6" style="padding: 16px; text-align:center; color: var(--text-secondary);">暂无数据</td></tr>
+                            `}
+                        </tbody>
+                    </table>
+                </div>
+                <div style="margin-top: 12px; display:flex; gap: 8px;">
+                    <button class="btn btn-secondary" onclick="loadUsers(Math.max((data.offset||0) - usersLimit, 0))" style="height: 38px;">
+                        <i class="fas fa-arrow-left"></i> 上一页
+                    </button>
+                    <button class="btn btn-secondary" onclick="loadUsers((data.offset||0) + usersLimit)" style="height: 38px;">
+                        下一页 <i class="fas fa-arrow-right"></i>
+                    </button>
+                </div>
+            `;
+        }
+
+        async function toggleBan(userId, banned) {
+            const resp = await fetch(`/admin/users/${userId}/ban`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ banned })
+            });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '操作失败');
+                return;
+            }
+            await loadUsers(usersOffset);
+            await loadAudit();
+        }
+
+        async function toggleAdmin(userId, admin) {
+            const resp = await fetch(`/admin/users/${userId}/admin`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ admin })
+            });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '操作失败');
+                return;
+            }
+            await loadUsers(usersOffset);
+            await loadAudit();
+        }
+
+        async function resetPassword(userId) {
+            const input = prompt('输入新密码（留空则自动生成随机密码）', '');
+            const resp = await fetch(`/admin/users/${userId}/reset_password`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({ new_password: input || '' })
+            });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '重置失败');
+                return;
+            }
+            alert(`重置成功，新密码：${data.new_password}`);
+            await loadAudit();
+        }
+
+        function renderQualityPanel(q) {
+            const el = document.getElementById('qualityPanel');
+            if (!el) return;
+
+            const failedSum = q && q.failed_downloads_summary ? q.failed_downloads_summary : { total: 0, failed_times: 0, failed_chapters: 0 };
+
+            const renderTable = (title, cols, rows) => `
+                <div style="margin-bottom: 18px;">
+                    <div style="font-weight: 600; margin-bottom: 8px;">${title}</div>
+                    <div class="result-box">
+                        <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                            <thead>
+                                <tr style="border-bottom: 2px solid var(--border-color);">
+                                    ${cols.map(c => `<th style=\"padding: 8px; text-align: left;\">${c}</th>`).join('')}
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${(rows && rows.length) ? rows.map(r => `
+                                    <tr style="border-bottom: 1px solid var(--border-color);">
+                                        ${cols.map(k => `<td style=\"padding: 8px;\">${r[k] ?? ''}</td>`).join('')}
+                                    </tr>
+                                `).join('') : `<tr><td colspan="${cols.length}" style="padding: 16px; text-align:center; color: var(--text-secondary);">暂无数据</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+
+            const missingTop = (q && q.missing_top) ? q.missing_top.map(r => ({
+                book_id: r.book_id,
+                title: r.title,
+                expected: r.expected,
+                chapter_count: r.chapter_count,
+                missing: r.missing,
+                missing_rate: ((Number(r.missing_rate || 0) * 100).toFixed(1) + '%'),
+            })) : [];
+
+            const emptyChapters = (q && q.empty_chapters) ? q.empty_chapters.map(r => ({
+                book_id: r.book_id,
+                title: r.title,
+                empty_count: r.empty_count,
+            })) : [];
+
+            const duplicates = (q && q.duplicates) ? q.duplicates.map(r => ({
+                title: r.title,
+                author: r.author,
+                cnt: r.cnt,
+            })) : [];
+
+            const failedByDay = (q && q.failed_downloads_by_day) ? q.failed_downloads_by_day.map(r => ({
+                day: r.day,
+                failed_times: r.failed_times,
+                failed_chapters: r.failed_chapters,
+            })) : [];
+
+            el.innerHTML = `
+                <div style="margin-bottom: 16px; padding: 12px; background: #fff7ed; border-left: 4px solid var(--warning-color); border-radius: 6px;">
+                    <strong>失败下载统计：</strong>
+                    共 ${failedSum.total || 0} 次下载，失败次数 ${failedSum.failed_times || 0}，失败章节 ${failedSum.failed_chapters || 0}
+                </div>
+                ${renderTable('章节缺失率（按 book_id 汇总 Top）', ['book_id','title','expected','chapter_count','missing','missing_rate'], missingTop)}
+                ${renderTable('空内容章节（按书籍汇总 Top）', ['book_id','title','empty_count'], emptyChapters)}
+                ${renderTable('重复书籍（title+author）', ['title','author','cnt'], duplicates)}
+                ${renderTable('失败下载按天', ['day','failed_times','failed_chapters'], failedByDay)}
+            `;
+        }
+
+        async function loadQuality() {
+            const resp = await fetch('/admin/quality?limit=50', { credentials: 'same-origin' });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '加载质量报告失败');
+                return;
+            }
+            renderQualityPanel(data);
+        }
+
+        function renderDaily(rows) {
+            const tableEl = document.getElementById('dailyTable');
+            if (!tableEl) return;
+            const items = rows || [];
+
+            tableEl.innerHTML = `
+                <div class="result-box">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                        <thead>
+                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                <th style="padding: 8px; text-align: left;">day</th>
+                                <th style="padding: 8px; text-align: left;">new_books</th>
+                                <th style="padding: 8px; text-align: left;">new_chapters</th>
+                                <th style="padding: 8px; text-align: left;">active_users</th>
+                                <th style="padding: 8px; text-align: left;">downloads</th>
+                                <th style="padding: 8px; text-align: left;">favorites_added</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${items.length ? items.map(r => `
+                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                    <td style="padding: 8px;">${r.day}</td>
+                                    <td style="padding: 8px;">${r.new_books}</td>
+                                    <td style="padding: 8px;">${r.new_chapters}</td>
+                                    <td style="padding: 8px;">${r.active_users}</td>
+                                    <td style="padding: 8px;">${r.downloads}</td>
+                                    <td style="padding: 8px;">${r.favorites_added}</td>
+                                </tr>
+                            `).join('') : `<tr><td colspan="6" style="padding: 16px; text-align:center; color: var(--text-secondary);">暂无数据</td></tr>`}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        function renderDailyChart(rows) {
+            const canvas = document.getElementById('dailyChart');
+            if (!canvas || typeof Chart === 'undefined') return;
+            const labels = (rows || []).map(r => r.day);
+            const newBooks = (rows || []).map(r => Number(r.new_books || 0));
+            const newChapters = (rows || []).map(r => Number(r.new_chapters || 0));
+            const activeUsers = (rows || []).map(r => Number(r.active_users || 0));
+            const downloads = (rows || []).map(r => Number(r.downloads || 0));
+            const favoritesAdded = (rows || []).map(r => Number(r.favorites_added || 0));
+
+            const ctx = canvas.getContext('2d');
+            if (dailyChart) dailyChart.destroy();
+
+            dailyChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'new_books', data: newBooks, backgroundColor: 'rgba(37, 99, 235, 0.45)' },
+                        { label: 'new_chapters', data: newChapters, backgroundColor: 'rgba(99, 102, 241, 0.40)' },
+                        { label: 'active_users', data: activeUsers, backgroundColor: 'rgba(16, 185, 129, 0.38)' },
+                        { label: 'downloads', data: downloads, backgroundColor: 'rgba(245, 158, 11, 0.38)' },
+                        { label: 'favorites_added', data: favoritesAdded, backgroundColor: 'rgba(239, 68, 68, 0.30)' },
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { position: 'top' },
+                        title: { display: true, text: '运营日报' },
+                    },
+                    scales: { y: { beginAtZero: true } }
+                }
+            });
+        }
+
+        async function loadDaily() {
+            const days = Number(document.getElementById('dailyDays')?.value || 30);
+            const link = document.getElementById('dailyCsvLink');
+            if (link) link.href = `/admin/report/daily.csv?days=${encodeURIComponent(days)}`;
+
+            const resp = await fetch(`/admin/report/daily?days=${encodeURIComponent(days)}`, { credentials: 'same-origin' });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '加载日报失败');
+                return;
+            }
+            renderDailyChart(data.items || []);
+            renderDaily(data.items || []);
+        }
+
+        async function loadAudit() {
+            const type = (document.getElementById('auditType')?.value || '').trim();
+            const keyword = (document.getElementById('auditKeyword')?.value || '').trim();
+            const url = new URL('/admin/events', window.location.origin);
+            url.searchParams.set('limit', '50');
+            if (type) url.searchParams.set('event_type', type);
+            if (keyword) url.searchParams.set('keyword', keyword);
+
+            const resp = await fetch(url.toString(), { credentials: 'same-origin' });
+            const data = await resp.json();
+            if (!resp.ok || data.error) {
+                alert(data.error || '加载审计失败');
+                return;
+            }
+            const el = document.getElementById('auditTable');
+            if (!el) return;
+            renderEventsTableInto(el, data.items || []);
+        }
+
+        function renderSummary(summary) {
+            const grid = document.getElementById('summaryGrid');
+            if (!grid) return;
+
+            const items = [
+                { key: 'users_total', label: '用户数', icon: 'fa-user' },
+                { key: 'books_total', label: '书籍数', icon: 'fa-book' },
+                { key: 'chapters_total', label: '章节数', icon: 'fa-file-lines' },
+                { key: 'favorites_total', label: '收藏数', icon: 'fa-heart' },
+                { key: 'downloads_total', label: '下载次数', icon: 'fa-download' },
+            ];
+
+            grid.innerHTML = `
+                <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px;">
+                    ${items.map(it => `
+                        <div style="padding: 12px; background: white; border: 1px solid var(--border-color); border-radius: 10px;">
+                            <div style="color: var(--text-secondary); font-size: 12px; display:flex; align-items:center; gap:8px;">
+                                <i class="fas ${it.icon}" style="color: var(--primary-color);"></i>
+                                ${it.label}
+                            </div>
+                            <div style="font-size: 26px; font-weight: 700; color: var(--text-primary);">${(summary && summary[it.key]) ?? 0}</div>
+                        </div>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function buildDateIndex(downloadsByDay, eventsByDay) {
+            const set = new Set();
+            (downloadsByDay || []).forEach(r => set.add(r.day));
+            (eventsByDay || []).forEach(r => set.add(r.day));
+            return Array.from(set).sort();
+        }
+
+        function toMap(rows) {
+            const m = new Map();
+            (rows || []).forEach(r => m.set(r.day, Number(r.cnt || 0)));
+            return m;
+        }
+
+        function renderTrend(downloadsByDay, eventsByDay) {
+            const canvas = document.getElementById('trendChart');
+            if (!canvas || typeof Chart === 'undefined') return;
+
+            const labels = buildDateIndex(downloadsByDay, eventsByDay);
+            const dMap = toMap(downloadsByDay);
+            const eMap = toMap(eventsByDay);
+
+            const downloads = labels.map(d => dMap.get(d) || 0);
+            const events = labels.map(d => eMap.get(d) || 0);
+
+            const ctx = canvas.getContext('2d');
+            if (trendChart) trendChart.destroy();
+
+            trendChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        {
+                            label: '下载次数',
+                            data: downloads,
+                            borderColor: 'rgba(37, 99, 235, 1)',
+                            backgroundColor: 'rgba(37, 99, 235, 0.12)',
+                            tension: 0.25,
+                            fill: true,
+                        },
+                        {
+                            label: '事件数',
+                            data: events,
+                            borderColor: 'rgba(16, 185, 129, 1)',
+                            backgroundColor: 'rgba(16, 185, 129, 0.10)',
+                            tension: 0.25,
+                            fill: true,
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { position: 'top' },
+                        title: { display: true, text: '下载与用户事件趋势' },
+                    },
+                    scales: {
+                        y: { beginAtZero: true }
+                    }
+                }
+            });
+        }
+
+        function renderDownloadsTable(items) {
+            const el = document.getElementById('downloadsTable');
+            if (!el) return;
+
+            const rows = items || [];
+            el.innerHTML = `
+                <div class="result-box">
+                    <table style="width: 100%; border-collapse: collapse; font-size: 13px;">
+                        <thead>
+                            <tr style="border-bottom: 2px solid var(--border-color);">
+                                <th style="padding: 8px; text-align: left; width: 60px;">ID</th>
+                                <th style="padding: 8px; text-align: left; width: 140px;">用户</th>
+                                <th style="padding: 8px; text-align: left;">书籍</th>
+                                <th style="padding: 8px; text-align: left; width: 160px;">范围</th>
+                                <th style="padding: 8px; text-align: left; width: 90px;">合并</th>
+                                <th style="padding: 8px; text-align: left; width: 140px;">时间</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${rows.length ? rows.map(r => `
+                                <tr style="border-bottom: 1px solid var(--border-color);">
+                                    <td style="padding: 8px;">${r.id}</td>
+                                    <td style="padding: 8px;">${r.username || ('#' + r.user_id)}</td>
+                                    <td style="padding: 8px;">${r.book_title || (r.book_id ? ('book#' + r.book_id) : '-')}</td>
+                                    <td style="padding: 8px;">${(r.start_chapter ?? '-') + ' - ' + (r.end_chapter ?? '-')}</td>
+                                    <td style="padding: 8px;">${Number(r.merge) === 1 ? '是' : '否'}</td>
+                                    <td style="padding: 8px;">${r.created_at || ''}</td>
+                                </tr>
+                            `).join('') : `
+                                <tr><td colspan="6" style="padding: 16px; text-align:center; color: var(--text-secondary);">暂无记录</td></tr>
+                            `}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+        }
+
+        function renderEventsTable(items) {
+            const el = document.getElementById('eventsTable');
+            if (!el) return;
+
+            const rows = items || [];
+            renderEventsTableInto(el, rows);
+        }
+
+        async function reloadAll() {
+            const days = Number(document.getElementById('daysInput')?.value || 14);
+
+            const safeFetch = async (url, errorMsg) => {
+                try {
+                    const resp = await fetch(url, { credentials: 'same-origin' });
+                    if (!resp.ok) {
+                        const text = await resp.text().catch(() => '');
+                        console.error(`${errorMsg}: ${resp.status} ${text}`);
+                        return null;
+                    }
+                    return await resp.json();
+                } catch (e) {
+                    console.error(`${errorMsg}: ${e.message}`);
+                    return null;
+                }
+            };
+
+            const stats = await safeFetch(`/admin/stats?days=${encodeURIComponent(days)}`, '加载统计失败');
+            if (stats) {
+                renderSummary(stats.summary);
+                renderTrend(stats.downloads_by_day, stats.events_by_day);
+            }
+
+            const events = await safeFetch('/admin/events?limit=50', '加载事件失败');
+            if (events && events.items) renderEventsTable(events.items);
+
+            const downloads = await safeFetch('/admin/downloads?limit=50', '加载下载记录失败');
+            if (downloads && downloads.items) renderDownloadsTable(downloads.items);
+
+            await loadUsers(usersOffset).catch(e => console.error('加载用户失败:', e));
+            await loadQuality().catch(e => console.error('加载质量报告失败:', e));
+            await loadDaily().catch(e => console.error('加载日报失败:', e));
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            reloadAll().catch(e => alert('加载失败：' + e.message));
+        });
+    </script>
+</body>
+</html>

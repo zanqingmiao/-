@@ -1,0 +1,249 @@
+{% extends "user/base.html" %}
+
+{% block title %}数据导出 - 小说数据爬取工具{% endblock %}
+
+{% block content %}
+<div class="container">
+    <!-- 页面标题 -->
+    <div class="page-header">
+        <h1><i class="fas fa-download"></i> 数据导出</h1>
+        <p>将数据库中的数据导出为CSV或Excel格式</p>
+    </div>
+    
+    <!-- 书籍数据导出 -->
+    <div class="card">
+        <div class="card-header">
+            <i class="fas fa-table"></i>
+            <h2>书籍数据导出</h2>
+        </div>
+        
+        <div class="info-box">
+            <strong>功能说明：</strong><br>
+            选择导出范围、格式和字段，将书籍数据导出为文件
+        </div>
+        
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px;">
+            <div class="form-group">
+                <label class="form-label">导出范围</label>
+                <select class="form-input" id="exportScope">
+                    <option value="all">全部书籍</option>
+                    <option value="latest20">最新20本</option>
+                    <option value="latest50">最新50本</option>
+                    <option value="latest100">最新100本</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">导出格式</label>
+                <select class="form-input" id="exportFormat">
+                    <option value="csv">CSV格式</option>
+                    <option value="xlsx">Excel格式</option>
+                </select>
+            </div>
+        </div>
+        
+        <div class="form-group">
+            <label class="form-label">数量限制（0表示不限制）</label>
+            <input type="number" class="form-input" id="exportLimit" value="0" min="0" style="width: 200px;">
+        </div>
+        
+        <div class="form-group">
+            <label class="form-label">导出字段</label>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 8px;">
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_title" checked>
+                    <span>标题</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_author" checked>
+                    <span>作者</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_category" checked>
+                    <span>分类</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_status">
+                    <span>状态</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_word_count" checked>
+                    <span>字数</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_last_update">
+                    <span>更新时间</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_latest_chapter">
+                    <span>最新章节</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 8px;">
+                    <input type="checkbox" id="field_source_url">
+                    <span>来源URL</span>
+                </label>
+            </div>
+        </div>
+        
+        <div style="display: flex; gap: 12px; margin-top: 16px;">
+            <button class="btn btn-primary" onclick="exportBooks()">
+                <i class="fas fa-download"></i> 导出数据
+            </button>
+            <button class="btn btn-secondary" onclick="resetExportModule()">
+                <i class="fas fa-sync"></i> 重置
+            </button>
+        </div>
+        
+        <div class="loading" id="exportLoading" style="display: none;">
+            <i class="fas fa-spinner fa-spin"></i>
+            <p>正在导出...</p>
+        </div>
+        
+        <div id="exportResult"></div>
+    </div>
+</div>
+
+<script>
+// 导出书籍数据
+async function exportBooks() {
+    const scope = document.getElementById('exportScope').value;
+    const format = document.getElementById('exportFormat').value;
+    const limit = document.getElementById('exportLimit').value;
+    const loading = document.getElementById('exportLoading');
+    const result = document.getElementById('exportResult');
+    
+    // 获取选中的字段
+    const fieldMapping = {
+        'field_title': 'title',
+        'field_author': 'author',
+        'field_category': 'category',
+        'field_status': 'status',
+        'field_word_count': 'word_count',
+        'field_last_update': 'last_update',
+        'field_latest_chapter': 'latest_chapter',
+        'field_source_url': 'source_url'
+    };
+    
+    const selectedFields = [];
+    for (const [checkboxId, fieldName] of Object.entries(fieldMapping)) {
+        if (document.getElementById(checkboxId).checked) {
+            selectedFields.push(fieldName);
+        }
+    }
+    
+    if (selectedFields.length === 0) {
+        result.innerHTML = '<div class="error"><i class="fas fa-exclamation-circle"></i> 请至少选择一个导出字段</div>';
+        return;
+    }
+    
+    loading.style.display = 'block';
+    result.innerHTML = '';
+    
+    try {
+        const params = new URLSearchParams({
+            scope: scope,
+            format: format,
+            fields: selectedFields.join(','),
+            limit: limit
+        });
+        
+        const response = await fetch(`/export/books?${params}`);
+        
+        if (response.ok) {
+            // 获取文件名
+            const contentDisposition = response.headers.get('Content-Disposition');
+            let filename = 'export.csv';
+            if (contentDisposition) {
+                const matches = contentDisposition.match(/filename[^;=\n]*=((['"]).*?\2|[^;\n]*)/);
+                if (matches && matches[1]) {
+                    filename = matches[1].replace(/['"]/g, '');
+                }
+            }
+            
+            // 下载文件
+            const blob = await response.blob();
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            window.URL.revokeObjectURL(url);
+            
+            result.innerHTML = `<div class="success"><i class="fas fa-check-circle"></i> 导出成功！文件已下载：${filename}</div>`;
+        } else {
+            const errorData = await response.json();
+            result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 导出失败：${errorData.error || '未知错误'}</div>`;
+        }
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 导出失败：${error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+// 重置导出模块
+function resetExportModule() {
+    document.getElementById('exportScope').value = 'all';
+    document.getElementById('exportFormat').value = 'csv';
+    document.getElementById('exportLimit').value = '0';
+    
+    // 重置字段选择
+    document.getElementById('field_title').checked = true;
+    document.getElementById('field_author').checked = true;
+    document.getElementById('field_category').checked = true;
+    document.getElementById('field_status').checked = false;
+    document.getElementById('field_word_count').checked = true;
+    document.getElementById('field_last_update').checked = false;
+    document.getElementById('field_latest_chapter').checked = false;
+    document.getElementById('field_source_url').checked = false;
+    
+    document.getElementById('exportResult').innerHTML = '';
+}
+
+// 生成CSV内容
+function generateCSV(data, fields) {
+    const fieldNames = {
+        "title": "标题",
+        "author": "作者", 
+        "category": "分类",
+        "status": "状态",
+        "word_count": "字数",
+        "last_update": "更新时间",
+        "latest_chapter": "最新章节",
+        "source_url": "来源URL"
+    };
+    
+    const headers = fields.map(f => fieldNames[f] || f);
+    const csvRows = [headers.join(',')];
+    
+    data.forEach(item => {
+        const row = fields.map(field => {
+            const value = item[field] || '';
+            // 处理包含逗号或引号的值
+            if (typeof value === 'string' && (value.includes(',') || value.includes('"'))) {
+                return '"' + value.replace(/"/g, '""') + '"';
+            }
+            return value;
+        });
+        csvRows.push(row.join(','));
+    });
+    
+    return csvRows.join('\n');
+}
+
+// 下载文件
+function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
+}
+</script>
+{% endblock %}

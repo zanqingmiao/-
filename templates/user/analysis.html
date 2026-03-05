@@ -1,0 +1,694 @@
+{% extends "user/base.html" %}
+
+{% block title %}数据分析 - 小说数据爬取工具{% endblock %}
+
+{% block content %}
+<div class="container">
+    <!-- 页面标题 -->
+    <div class="page-header">
+        <h1><i class="fas fa-chart-bar"></i> 数据分析</h1>
+        <p>对数据库中的数据进行统计分析和可视化展示</p>
+    </div>
+    
+    <!-- 单本小说分析 -->
+    <div class="card">
+        <div class="card-header">
+            <i class="fas fa-book"></i>
+            <h2>单本小说分析</h2>
+        </div>
+        
+        <div class="info-box">
+            <strong>功能说明：</strong><br>
+            输入书名或书籍ID，查看详细的统计信息和章节分析
+        </div>
+        
+        <div style="display: flex; gap: 12px; align-items: flex-end; margin-bottom: 16px;">
+            <div class="form-group" style="flex: 1; margin-bottom: 0;">
+                <label class="form-label">输入书籍ID或书名</label>
+                <input type="text" class="form-input" id="analyzeBookInput" 
+                       placeholder="输入书名关键词或数据库ID" onkeypress="if(event.key==='Enter') analyzeBook()">
+            </div>
+            <button class="btn btn-primary" onclick="analyzeBook()" style="height: 42px;">
+                <i class="fas fa-search"></i> 分析
+            </button>
+            <button class="btn btn-secondary" onclick="resetAnalyzeBookModule()" style="height: 42px;">
+                <i class="fas fa-sync"></i> 刷新
+            </button>
+        </div>
+        
+        <div class="loading" id="analyzeBookLoading" style="display: none;">
+            <i class="fas fa-spinner fa-spin"></i>
+            <p>正在分析...</p>
+        </div>
+        
+        <div id="analyzeBookResult"></div>
+    </div>
+    
+    <!-- 分类数据分析 -->
+    <div class="card">
+        <div class="card-header">
+            <i class="fas fa-chart-pie"></i>
+            <h2>分类数据分析</h2>
+        </div>
+        
+        <div class="info-box">
+            <strong>功能说明：</strong><br>
+            选择特定分类进行深入分析，查看该分类下的书籍统计信息
+        </div>
+        
+        <div style="display: flex; gap: 12px; align-items: flex-end; margin-bottom: 16px;">
+            <div class="form-group" style="flex: 1; margin-bottom: 0;">
+                <label class="form-label">选择分类</label>
+                <select class="form-input" id="categorySelect">
+                    <option value="">请选择分类</option>
+                </select>
+            </div>
+            <div class="form-group" style="flex: 0 0 200px; margin-bottom: 0;">
+                <label class="form-label">限制书籍数量</label>
+                <input type="number" class="form-input" id="categoryAnalysisLimit" 
+                       value="50" min="1" max="1000" style="width: 100%;">
+            </div>
+            <button class="btn btn-primary" onclick="analyzeCategoryData()" style="height: 42px;">
+                <i class="fas fa-chart-bar"></i> 分析分类
+            </button>
+            <button class="btn btn-secondary" onclick="resetCategoryAnalysis()" style="height: 42px;">
+                <i class="fas fa-sync"></i> 刷新
+            </button>
+        </div>
+        
+        <div class="loading" id="categoryAnalysisLoading" style="display: none;">
+            <i class="fas fa-spinner fa-spin"></i>
+            <p>正在分析分类数据...</p>
+        </div>
+        
+        <div id="categoryAnalysisResult"></div>
+    </div>
+</div>
+
+<script>
+// HTML转义函数（确保可用）
+function escapeHtml(text) {
+    if (typeof text !== 'string') return text;
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+}
+
+// 页面加载时自动加载数据
+document.addEventListener('DOMContentLoaded', function() {
+    loadCategoryOptions();
+});
+
+// 加载分类选项
+async function loadCategoryOptions() {
+    try {
+        const response = await fetch('/analyze/categories');
+        const data = await response.json();
+        
+        const categorySelect = document.getElementById('categorySelect');
+        categorySelect.innerHTML = '<option value="">请选择分类</option>';
+        
+        // 添加"全部分类"选项
+        const allOption = document.createElement('option');
+        allOption.value = 'ALL_CATEGORIES';
+        allOption.textContent = '全部分类';
+        categorySelect.appendChild(allOption);
+        
+        if (data.categories && data.categories.length > 0) {
+            data.categories.forEach(category => {
+                const option = document.createElement('option');
+                option.value = category.name;
+                option.textContent = `${category.name} (${category.count}本)`;
+                categorySelect.appendChild(option);
+            });
+        }
+    } catch (error) {
+        console.error('加载分类选项失败:', error);
+    }
+}
+
+// 分析特定分类
+async function analyzeCategoryData() {
+    const category = document.getElementById('categorySelect').value;
+    const limit = document.getElementById('categoryAnalysisLimit').value;
+    const loading = document.getElementById('categoryAnalysisLoading');
+    const result = document.getElementById('categoryAnalysisResult');
+    
+    if (!category) {
+        result.innerHTML = '<div class="error"><i class="fas fa-exclamation-circle"></i> 请选择要分析的分类</div>';
+        return;
+    }
+    
+    loading.style.display = 'block';
+    result.innerHTML = '';
+    
+    try {
+        let url;
+        if (category === 'ALL_CATEGORIES') {
+            // 分析全部分类
+            url = `/analyze/basic?limit=${limit}&all_categories=true`;
+        } else {
+            // 分析特定分类
+            url = `/analyze/category?category=${encodeURIComponent(category)}&limit=${limit}`;
+        }
+        
+        const response = await fetch(url);
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+        
+        if (category === 'ALL_CATEGORIES') {
+            displayAllCategoriesAnalysis(data);
+        } else {
+            displayCategoryAnalysis(data);
+        }
+        
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 分析失败：${error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+// 显示分类分析结果
+function displayCategoryAnalysis(data) {
+    const result = document.getElementById('categoryAnalysisResult');
+    const books = data.books || [];
+    const stats = data.stats || {};
+    
+    if (books.length === 0) {
+        result.innerHTML = '<div class="info"><i class="fas fa-info-circle"></i> 该分类下没有书籍数据</div>';
+        return;
+    }
+    
+    let html = `
+        <div class="analysis-summary">
+            <h3><i class="fas fa-chart-line"></i> 分类《${data.category}》分析结果</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-value">${stats.total_books || 0}</div>
+                    <div class="stat-label">书籍总数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.total_chapters || 0)}</div>
+                    <div class="stat-label">总章节数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.total_words || 0)}</div>
+                    <div class="stat-label">总字数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.avg_words || 0)}</div>
+                    <div class="stat-label">平均字数</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="books-list">
+            <h4><i class="fas fa-list"></i> 书籍列表</h4>
+            <div class="books-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>书名</th>
+                            <th>作者</th>
+                            <th>状态</th>
+                            <th>字数</th>
+                            <th>章节数</th>
+                            <th>更新时间</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+    `;
+    
+    books.forEach(book => {
+        const words = parseInt(book.total_chars) || parseInt(book.word_count) || 0;
+        const chapters = parseInt(book.chapter_count) || 0;
+        const lastUpdate = book.last_update != null && book.last_update !== '' ? String(book.last_update).slice(0, 10) : '未知';
+        html += `
+            <tr>
+                <td>${escapeHtml(book.title || '未知')}</td>
+                <td>${escapeHtml(book.author || '未知')}</td>
+                <td>${escapeHtml(book.status || '未知')}</td>
+                <td>${formatNumber(words)}</td>
+                <td>${chapters}</td>
+                <td>${escapeHtml(lastUpdate)}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    `;
+    
+    result.innerHTML = html;
+}
+
+// 显示全部分类分析结果
+function displayAllCategoriesAnalysis(data) {
+    const result = document.getElementById('categoryAnalysisResult');
+    const categories = data.categories || {};
+    const totalBooks = data.total_books || 0;
+    
+    if (Object.keys(categories).length === 0) {
+        result.innerHTML = '<div class="info"><i class="fas fa-info-circle"></i> 数据库中没有分类数据</div>';
+        return;
+    }
+    
+    // 计算总体统计
+    let totalChapters = 0;
+    let totalWords = 0;
+    let allBooks = [];
+    
+    Object.values(categories).forEach(catData => {
+        const books = catData.books || [];
+        allBooks = allBooks.concat(books);
+        books.forEach(book => {
+            totalChapters += parseInt(book.chapter_count) || 0;
+            totalWords += parseInt(book.word_count) || 0;
+        });
+    });
+    
+    const avgWords = allBooks.length > 0 ? Math.round(totalWords / allBooks.length) : 0;
+    
+    let html = `
+        <div class="analysis-summary">
+            <h3><i class="fas fa-chart-pie"></i> 全部分类分析结果</h3>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-value">${totalBooks}</div>
+                    <div class="stat-label">书籍总数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${Object.keys(categories).length}</div>
+                    <div class="stat-label">分类数量</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(totalChapters)}</div>
+                    <div class="stat-label">总章节数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(totalWords)}</div>
+                    <div class="stat-label">总字数</div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="categories-overview">
+            <h4><i class="fas fa-list"></i> 分类详情</h4>
+            <div class="categories-table">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>分类名称</th>
+                            <th>书籍数量</th>
+                            <th>占比</th>
+                            <th>总字数</th>
+                            <th>平均字数</th>
+                            <th>总章节数</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+    `;
+    
+    // 按书籍数量排序
+    const sortedCategories = Object.entries(categories).sort((a, b) => {
+        const aCount = a[1].books ? a[1].books.length : 0;
+        const bCount = b[1].books ? b[1].books.length : 0;
+        return bCount - aCount;
+    });
+    
+    sortedCategories.forEach(([categoryName, catData]) => {
+        const books = catData.books || [];
+        const bookCount = books.length;
+        const percentage = totalBooks > 0 ? ((bookCount / totalBooks) * 100).toFixed(1) : 0;
+        
+        let catTotalWords = 0;
+        let catTotalChapters = 0;
+        books.forEach(book => {
+            catTotalWords += parseInt(book.word_count) || 0;
+            catTotalChapters += parseInt(book.chapter_count) || 0;
+        });
+        
+        const catAvgWords = bookCount > 0 ? Math.round(catTotalWords / bookCount) : 0;
+        
+        html += `
+            <tr onclick="selectCategoryForAnalysis('${categoryName}')" style="cursor: pointer;" 
+                onmouseover="this.style.backgroundColor='#f8fafc'" 
+                onmouseout="this.style.backgroundColor='white'">
+                <td><strong>${escapeHtml(categoryName)}</strong></td>
+                <td>${bookCount}</td>
+                <td>${percentage}%</td>
+                <td>${formatNumber(catTotalWords)}</td>
+                <td>${formatNumber(catAvgWords)}</td>
+                <td>${formatNumber(catTotalChapters)}</td>
+            </tr>
+        `;
+    });
+    
+    html += `
+                    </tbody>
+                </table>
+            </div>
+            <div class="table-note">
+                <i class="fas fa-info-circle"></i> 点击分类名称可以查看该分类的详细分析
+            </div>
+        </div>
+    `;
+    
+    result.innerHTML = html;
+}
+
+// 重置分类分析
+function resetCategoryAnalysis() {
+    document.getElementById('categorySelect').value = '';
+    document.getElementById('categoryAnalysisLimit').value = '50';
+    document.getElementById('categoryAnalysisResult').innerHTML = '';
+}
+
+// 选择分类进行分析
+function selectCategoryForAnalysis(categoryName) {
+    document.getElementById('categorySelect').value = categoryName;
+    // 滚动到分类分析区域
+    document.querySelector('#categoryAnalysisResult').scrollIntoView({ behavior: 'smooth' });
+}
+
+// 分析单本小说
+async function analyzeBook() {
+    const query = document.getElementById('analyzeBookInput').value.trim();
+    const loading = document.getElementById('analyzeBookLoading');
+    const result = document.getElementById('analyzeBookResult');
+    
+    if (!query) {
+        result.innerHTML = '<div class="error"><i class="fas fa-exclamation-circle"></i> 请输入书名或书籍ID</div>';
+        return;
+    }
+    
+    loading.style.display = 'block';
+    result.innerHTML = '';
+    
+    try {
+        const response = await fetch(`/analyze/book?query=${encodeURIComponent(query)}`);
+        const data = await response.json();
+        
+        if (data.error) {
+            result.innerHTML = `<div class="error"><i class="fas fa-exclamation-circle"></i> ${data.error}</div>`;
+            return;
+        }
+        
+        displayBookAnalysis(data);
+        
+    } catch (error) {
+        result.innerHTML = `<div class="error"><i class="fas fa-times-circle"></i> 分析失败：${error.message}</div>`;
+    } finally {
+        loading.style.display = 'none';
+    }
+}
+
+// 显示单本小说分析结果
+function displayBookAnalysis(data) {
+    const result = document.getElementById('analyzeBookResult');
+    const book = data.book || {};
+    const stats = data.stats || {};
+    
+    let html = `
+        <div class="analysis-summary">
+            <h3><i class="fas fa-book"></i> 《${escapeHtml(book.title || '未知')}》分析结果</h3>
+            <div class="book-info">
+                <p><strong>作者：</strong>${escapeHtml(book.author || '未知')}</p>
+                <p><strong>分类：</strong>${escapeHtml(book.category || '未分类')}</p>
+                <p><strong>状态：</strong>${escapeHtml(book.status || '未知')}</p>
+                <p><strong>最新章节：</strong>${escapeHtml(book.latest_chapter || '未知')}</p>
+            </div>
+            <div class="stats-grid">
+                <div class="stat-item">
+                    <div class="stat-value">${stats.total_chapters || 0}</div>
+                    <div class="stat-label">总章节数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.total_chars || 0)}</div>
+                    <div class="stat-label">总字数</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.avg_chars_per_chapter || 0)}</div>
+                    <div class="stat-label">平均字数/章</div>
+                </div>
+                <div class="stat-item">
+                    <div class="stat-value">${formatNumber(stats.max_chars || 0)}</div>
+                    <div class="stat-label">最长章节字数</div>
+                </div>
+            </div>
+        </div>
+    `;
+    
+    if (stats.distribution) {
+        html += `
+            <div class="distribution-chart">
+                <h4><i class="fas fa-chart-bar"></i> 章节字数分布</h4>
+                <div class="distribution-bars">
+        `;
+        
+        Object.entries(stats.distribution).forEach(([range, count]) => {
+            const percentage = stats.total_chapters > 0 ? ((count / stats.total_chapters) * 100).toFixed(1) : 0;
+            html += `
+                <div class="distribution-item">
+                    <div class="range-label">${range}字</div>
+                    <div class="bar-container">
+                        <div class="bar" style="width: ${percentage}%"></div>
+                        <span class="count">${count}章 (${percentage}%)</span>
+                    </div>
+                </div>
+            `;
+        });
+        
+        html += `
+                </div>
+            </div>
+        `;
+    }
+    
+    result.innerHTML = html;
+}
+
+// 重置单本小说分析
+function resetAnalyzeBookModule() {
+    document.getElementById('analyzeBookInput').value = '';
+    document.getElementById('analyzeBookResult').innerHTML = '';
+}
+</script>
+
+<style>
+.analysis-summary {
+    background: #f8fafc;
+    padding: 20px;
+    border-radius: 8px;
+    margin-bottom: 20px;
+}
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.stat-item {
+    text-align: center;
+    padding: 16px;
+    background: white;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+
+.stat-value {
+    font-size: 24px;
+    font-weight: bold;
+    color: var(--primary-color);
+    margin-bottom: 4px;
+}
+
+.stat-label {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.books-table {
+    overflow-x: auto;
+    margin-top: 12px;
+}
+
+.books-table table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+}
+
+.books-table th,
+.books-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.books-table th {
+    background: #f8fafc;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.category-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+}
+
+.category-item {
+    padding: 16px;
+    background: white;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.2s;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+
+.category-item:hover {
+    border-color: var(--primary-color);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+}
+
+.category-name {
+    font-weight: 500;
+    color: var(--text-primary);
+}
+
+.category-stats {
+    display: flex;
+    gap: 8px;
+    font-size: 12px;
+}
+
+.book-count {
+    color: var(--primary-color);
+    font-weight: 500;
+}
+
+.percentage {
+    color: var(--text-secondary);
+}
+
+.book-info {
+    background: white;
+    padding: 16px;
+    border-radius: 8px;
+    margin: 16px 0;
+    border: 1px solid var(--border-color);
+}
+
+.book-info p {
+    margin: 8px 0;
+    color: var(--text-primary);
+}
+
+.distribution-chart {
+    margin-top: 20px;
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+
+.distribution-bars {
+    margin-top: 16px;
+}
+
+.distribution-item {
+    display: flex;
+    align-items: center;
+    margin-bottom: 12px;
+    gap: 16px;
+}
+
+.range-label {
+    min-width: 100px;
+    font-size: 14px;
+    color: var(--text-secondary);
+}
+
+.bar-container {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.bar {
+    height: 20px;
+    background: linear-gradient(90deg, var(--primary-color), var(--secondary-color));
+    border-radius: 10px;
+    min-width: 2px;
+    transition: width 0.3s ease;
+}
+
+.count {
+    font-size: 12px;
+    color: var(--text-secondary);
+    min-width: 80px;
+}
+
+.categories-overview {
+    margin-top: 20px;
+    background: white;
+    padding: 20px;
+    border-radius: 8px;
+    border: 1px solid var(--border-color);
+}
+
+.categories-table {
+    overflow-x: auto;
+    margin-top: 12px;
+}
+
+.categories-table table {
+    width: 100%;
+    border-collapse: collapse;
+    background: white;
+}
+
+.categories-table th,
+.categories-table td {
+    padding: 12px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.categories-table th {
+    background: #f8fafc;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.categories-table tr:hover {
+    background-color: #f8fafc !important;
+}
+
+.table-note {
+    margin-top: 12px;
+    padding: 8px 12px;
+    background: #e3f2fd;
+    border-radius: 4px;
+    font-size: 14px;
+    color: #1976d2;
+}
+</style>
+{% endblock %}

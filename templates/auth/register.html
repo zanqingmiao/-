@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ site_settings.site_title }} - 注册</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/main.css">
+    <style>
+        body {
+            background-color: var(--bg-secondary);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .auth-card {
+            background: white;
+            width: 100%;
+            max-width: 400px;
+            padding: 40px;
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-xl);
+        }
+        
+        .auth-header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .auth-logo {
+            font-size: 48px;
+            color: var(--primary-color);
+            margin-bottom: 16px;
+        }
+        
+        .auth-title {
+            font-size: 24px;
+            font-weight: 700;
+            color: var(--text-primary);
+            margin-bottom: 8px;
+        }
+        
+        .auth-subtitle {
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+        
+        .auth-footer {
+            margin-top: 24px;
+            text-align: center;
+            font-size: 14px;
+            color: var(--text-secondary);
+        }
+        
+        .auth-footer a {
+            color: var(--primary-color);
+            text-decoration: none;
+            font-weight: 500;
+        }
+        
+        .auth-footer a:hover {
+            text-decoration: underline;
+        }
+        
+        .divider {
+            margin: 0 8px;
+            color: var(--border-color);
+        }
+        
+        #authMsg {
+            margin-top: 16px;
+            display: none;
+            padding: 10px;
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            text-align: center;
+        }
+        
+        .msg-error {
+            background-color: #fef2f2;
+            color: #ef4444;
+            border: 1px solid #fee2e2;
+        }
+        
+        .msg-success {
+            background-color: #f0fdf4;
+            color: #166534;
+            border: 1px solid #bbf7d0;
+        }
+    </style>
+</head>
+<body>
+    <div class="auth-card">
+        <div class="auth-header">
+            <div class="auth-logo">
+                <i class="fas fa-book-open"></i>
+            </div>
+            <h1 class="auth-title">{{ site_settings.site_title }}</h1>
+            <p class="auth-subtitle">创建新账号</p>
+        </div>
+
+        <form id="registerForm" onsubmit="event.preventDefault(); registerUser();">
+            <div class="form-group">
+                <label class="form-label">用户名</label>
+                <div class="input-group">
+                    <i class="fas fa-user input-icon"></i>
+                    <input type="text" class="form-input" id="username" placeholder="设置用户名 (至少2位)" required>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">电子邮箱</label>
+                <div class="input-group">
+                    <i class="fas fa-envelope input-icon"></i>
+                    <input type="email" class="form-input" id="email" placeholder="输入电子邮箱 (可选)">
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">密码</label>
+                <div class="input-group">
+                    <i class="fas fa-lock input-icon"></i>
+                    <input type="password" class="form-input" id="password" placeholder="设置密码 (至少6位)" required>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="form-label">确认密码</label>
+                <div class="input-group">
+                    <i class="fas fa-check-circle input-icon"></i>
+                    <input type="password" class="form-input" id="confirmPassword" placeholder="再次输入密码" required>
+                </div>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-full btn-lg" style="margin-top: 10px;">
+                <span id="btnText">立即注册</span>
+                <i class="fas fa-spinner fa-spin" id="btnLoading" style="display: none;"></i>
+            </button>
+        </form>
+
+        <div id="authMsg"></div>
+
+        <div class="auth-footer">
+            <span>已有账号？ <a href="/login">直接登录</a></span>
+            <span class="divider">|</span>
+            <a href="/">返回首页</a>
+        </div>
+    </div>
+
+    <script>
+        async function registerUser() {
+            const username = document.getElementById('username').value;
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const confirmPassword = document.getElementById('confirmPassword').value;
+            
+            const btn = document.querySelector('.btn-primary');
+            const btnText = document.getElementById('btnText');
+            const btnLoading = document.getElementById('btnLoading');
+            const msg = document.getElementById('authMsg');
+
+            if(!username || !password) return;
+
+            if (password !== confirmPassword) {
+                msg.className = 'msg-error';
+                msg.innerText = '两次输入的密码不一致';
+                msg.style.display = 'block';
+                return;
+            }
+
+            // Loading state
+            btn.disabled = true;
+            btnText.style.display = 'none';
+            btnLoading.style.display = 'inline-block';
+            msg.style.display = 'none';
+
+            try {
+                const res = await fetch('/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, email, password })
+                });
+
+                const data = await res.json();
+
+                if (res.ok && data.success) {
+                    msg.className = 'msg-success';
+                    msg.innerText = '注册成功，正在跳转...';
+                    msg.style.display = 'block';
+                    setTimeout(() => location.href = '/login', 800);
+                } else {
+                    throw new Error(data.error || '注册失败');
+                }
+            } catch (e) {
+                msg.className = 'msg-error';
+                msg.innerText = e.message;
+                msg.style.display = 'block';
+                
+                // Reset button
+                btn.disabled = false;
+                btnText.style.display = 'inline-block';
+                btnLoading.style.display = 'none';
+            }
+        }
+    </script>
+</body>
+</html>

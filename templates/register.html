@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>注册 - 小说数据统计分析平台</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <nav class="navbar">
+        <div class="navbar-container">
+            <div class="navbar-brand">
+                <i class="fas fa-book"></i>
+                <span>小说数据统计分析平台</span>
+            </div>
+            <div class="navbar-menu" style="align-items:center;">
+                <a href="/login">
+                    <i class="fas fa-right-to-bracket"></i> 登录
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <div class="main-container" style="grid-template-columns: 1fr; max-width: 720px;">
+        <main class="content">
+            <div class="page active">
+                <div class="page-header">
+                    <h1><i class="fas fa-user-plus"></i> 注册</h1>
+                    <p>注册后会自动登录</p>
+                </div>
+
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-user-plus"></i>
+                        <h2>创建账号</h2>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">用户名</label>
+                        <input type="text" class="form-input" id="registerUsername" placeholder="请输入用户名">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">密码</label>
+                        <input type="password" class="form-input" id="registerPassword" placeholder="请输入密码">
+                    </div>
+
+                    <div style="display:flex; gap: 12px; flex-wrap: wrap;">
+                        <button class="btn btn-success" onclick="registerUser()">
+                            <i class="fas fa-user-plus"></i> 注册并登录
+                        </button>
+                        <a class="btn btn-secondary" href="/login" style="text-decoration:none; display:inline-flex; align-items:center; gap:8px;">
+                            <i class="fas fa-right-to-bracket"></i> 去登录
+                        </a>
+                    </div>
+
+                    <div id="authMsg" style="margin-top: 12px;"></div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <script src="/static/auth.js"></script>
+</body>
+</html>

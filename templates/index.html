@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>笔趣阁小说网站爬取工具</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+</head>
+<body>
+    <!-- 顶部导航栏 -->
+    <nav class="navbar">
+        <div class="navbar-container">
+            <div class="navbar-brand">
+                <i class="fas fa-book"></i>
+                <span>小说数据统计分析平台</span>
+            </div>
+            <div class="navbar-menu" style="align-items:center;">
+                <span id="navbarUser" style="color: var(--text-secondary); font-size: 14px;"></span>
+                <a href="#" onclick="logoutUser()" id="navbarLogoutLink">
+                    <i class="fas fa-right-from-bracket"></i> 退出
+                </a>
+            </div>
+{#            <ul class="navbar-menu">#}
+{#                <li><a href="#"><i class="fas fa-home"></i> 首页</a></li>#}
+{#                <li><a href="#"><i class="fas fa-database"></i> 统计</a></li>#}
+{#                <li><a href="#"><i class="fas fa-cog"></i> 设置</a></li>#}
+{#            </ul>#}
+        </div>
+    </nav>
+    
+    <!-- 主容器 -->
+    <div class="main-container">
+        <!-- 侧边栏 -->
+        <aside class="sidebar">
+            <div class="sidebar-title">
+                <i class="fas fa-bars"></i>
+                功能菜单
+            </div>
+            <ul class="sidebar-menu">
+                <li><a href="#" class="active" onclick="showPage('crawler')">
+                    <i class="fas fa-spider"></i> 数据爬取
+                </a></li>
+                <li><a href="#" onclick="showPage('export')">
+                    <i class="fas fa-download"></i> 数据导出
+                </a></li>
+                <li><a href="#" onclick="showPage('database')">
+                    <i class="fas fa-heart"></i> 我的收藏
+                </a></li>
+                <li id="adminMenuItem" style="display:none;"><a href="/admin">
+                    <i class="fas fa-shield-halved"></i> 管理后台
+                </a></li>
+{#                <li><a href="#" onclick="showPage('docs')">#}
+{#                    <i class="fas fa-book"></i> API文档#}
+{#                </a></li>#}
+            </ul>
+        </aside>
+        
+        <!-- 主内容区 -->
+        <main class="content">
+            <!-- 爬取页面 -->
+            <div id="crawler-page" class="page active">
+                <div class="page-header">
+                    <h1><i class="fas fa-spider"></i> 数据爬取</h1>
+                    <p>从小说网站爬取数据，支持列表提取和分类爬取</p>
+                </div>
+                
+                <!-- 提取小说信息（合并模块） -->
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-list"></i>
+                        <h2>提取小说信息（标题、URL）</h2>
+                    </div>
+                    
+                    <div class="info-box">
+                        <strong>功能说明：</strong><br>
+                        智能识别页面类型：分类页（根据URL后缀识别分类）、排行榜页（从h2标签提取分类）、首页（从class=s1提取分类），自动提取小说并按分类存储
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="form-label">分类页面URL</label>
+                        <input type="text" class="form-input" id="categoryUrl" 
+                               placeholder="例如：https://www.bqg4282.xyz/#/book/101495/7.html">
+                    </div>
+
+{#                    <div class="form-group">#}
+{#                        <label class="form-label">本地HTML文件（解决首页反爬/返回不完整）</label>#}
+{#                        <input type="file" class="form-input" id="localHtmlFile" accept=".html,.htm,text/html">#}
+{#                    </div>#}
+
+                    <div class="form-group">
+                        <label class="form-label">提取条数限制（0表示不限制）</label>
+                        <input type="number" class="form-input" id="extractLimit" value="100" min="0" style="width: 150px;">
+                    </div>
+                    
+                    <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                        <button class="btn btn-primary" onclick="extractNovels()">
+                            <i class="fas fa-search"></i> 提取信息
+                        </button>
+                        <button class="btn btn-success" onclick="extractCategories()">
+                            <i class="fas fa-layer-group"></i> 按分类提取
+                        </button>
+                        <button class="btn btn-secondary" onclick="resetExtractModule()">
+                            <i class="fas fa-sync"></i> 刷新
+                        </button>
+{#                        <button class="btn btn-warning" onclick="extractNovelsLocal()">#}
+{#                            <i class="fas fa-file-upload"></i> 本地HTML提取#}
+{#                        </button>#}
+                    </div>
+                    
+                    <div class="loading" id="crawlLoading">
+                        <i class="fas fa-spinner"></i>
+                        <p>正在提取信息...</p>
+                    </div>
+                    
+                    <div id="crawlResult"></div>
+                </div>
+                
+                <!-- 爬取章节保存TXT -->
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-file-alt"></i>
+                        <h2>爬取章节保存TXT</h2>
+                    </div>
+                    
+                    <div class="info-box">
+                        <strong>功能说明：</strong><br>
+                        输入书籍ID和章节范围，批量爬取章节内容并保存为TXT文件
+                    </div>
+                    
+                    <div style="display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px;">
+                        <div class="form-group">
+                            <label class="form-label">书籍标题（可选）</label>
+                            <input type="text" class="form-input" id="bookTitle" 
+                                   placeholder="例如：神秘复苏">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">书籍ID</label>
+                            <input type="text" class="form-input" id="bookId" 
+                                   placeholder="例如：341">
+                        </div>
+                    </div>
+                    
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
+                        <div class="form-group">
+                            <label class="form-label">起始章节</label>
+                            <input type="number" class="form-input" id="startChapter" 
+                                   placeholder="例如：1" min="1" value="1">
+                        </div>
+                        
+                        <div class="form-group">
+                            <label class="form-label">结束章节</label>
+                            <input type="number" class="form-input" id="endChapter" 
+                                   placeholder="例如：10" min="1" value="10">
+                        </div>
+                    </div>
+                    
+                    <div style="display: flex; gap: 12px;">
+                        <button class="btn btn-primary" onclick="downloadChapters()">
+                            <i class="fas fa-download"></i> 开始下载
+                        </button>
+                        <button class="btn btn-secondary" onclick="resetChapterModule()">
+                            <i class="fas fa-sync"></i> 刷新
+                        </button>
+                    </div>
+                    
+                    <div class="loading" id="chapterLoading">
+                        <i class="fas fa-spinner"></i>
+                        <p>正在下载章节...</p>
+                    </div>
+                    
+                    <div id="chapterResult"></div>
+                </div>
+
+
+
+            </div>
+            
+            <!-- 导出页面 -->
+            <div id="export-page" class="page">
+                <div class="page-header">
+                    <h1><i class="fas fa-download"></i> 数据导出</h1>
+                    <p>将分析结果导出为CSV、Excel或TXT格式</p>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-file-export"></i>
+                        <h2>导出选项</h2>
+                    </div>
+                    
+                    <div class="form-group">
+                        <label class="form-label">导出范围</label>
+                        <select class="form-input" id="exportScope" style="width: 200px;">
+                            <option value="all">全部数据</option>
+                            <option value="favorites">仅收藏</option>
+                            <option value="latest20">最近添加20本</option>
+                            <option value="latest50">最近添加50本</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">导出数量限制（0表示不限制）</label>
+                        <input type="number" class="form-input" id="exportLimit" value="0" min="0" style="width: 150px;">
+                    </div>
+
+                    <div class="form-group">
+                        <label class="form-label">导出字段</label>
+                        <div style="display: flex; flex-wrap: wrap; gap: 16px;">
+                            <label><input type="checkbox" id="exportField_title" checked> 标题</label>
+                            <label><input type="checkbox" id="exportField_author" checked> 作者</label>
+                            <label><input type="checkbox" id="exportField_category" checked> 分类</label>
+                            <label><input type="checkbox" id="exportField_status" checked> 状态</label>
+                            <label><input type="checkbox" id="exportField_word_count" checked> 字数</label>
+                            <label><input type="checkbox" id="exportField_last_update" checked> 更新时间</label>
+                            <label><input type="checkbox" id="exportField_latest_chapter" checked> 最新章节</label>
+                            <label><input type="checkbox" id="exportField_source_url" checked> 来源URL</label>
+                        </div>
+                    </div>
+                    
+                    <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                        <button class="btn btn-success" onclick="exportData('csv')">
+                            <i class="fas fa-file-csv"></i> 导出CSV
+                        </button>
+                        <button class="btn btn-success" onclick="exportData('xlsx')">
+                            <i class="fas fa-file-excel"></i> 导出Excel
+                        </button>
+                        <button class="btn btn-secondary" onclick="resetExportModule()">
+                            <i class="fas fa-sync"></i> 刷新
+                        </button>
+                    </div>
+                    
+                    <div class="info-box">
+                        <strong>格式说明：</strong><br>
+                        • <strong>CSV</strong>：表格数据，可用Excel打开<br>
+                        • <strong>Excel</strong>：多工作表，包含统计图表
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 我的收藏页面 -->
+            <div id="database-page" class="page">
+                <div class="page-header">
+                    <h1><i class="fas fa-heart"></i> 我的收藏</h1>
+                    <p>查看和管理已收藏的小说</p>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-heart"></i>
+                        <h2>收藏列表</h2>
+                    </div>
+                    
+                    <div style="display: flex; gap: 12px; align-items: flex-end; margin-bottom: 16px;">
+                        <div class="form-group" style="flex: 1; margin-bottom: 0;">
+                            <label class="form-label">搜索收藏</label>
+                            <input type="text" class="form-input" id="favoriteSearchKeyword" 
+                                   placeholder="输入书名搜索" onkeypress="if(event.key==='Enter') searchFavorites()">
+                        </div>
+                        <button class="btn btn-primary" onclick="searchFavorites()" style="height: 42px;">
+                            <i class="fas fa-search"></i> 搜索
+                        </button>
+                        <button class="btn btn-secondary" onclick="clearFavoriteSearch()" style="height: 42px;">
+                            <i class="fas fa-times"></i> 清空
+                        </button>
+                        <button class="btn btn-success" onclick="loadFavorites()" style="height: 42px;">
+                            <i class="fas fa-sync"></i> 刷新
+                        </button>
+                    </div>
+                    
+                    <div id="favoritesListContainer"></div>
+                </div>
+            </div>
+
+            <!-- API文档页面 -->
+            <div id="docs-page" class="page">
+                <div class="page-header">
+                    <h1><i class="fas fa-book"></i> API文档</h1>
+                    <p>查看所有可用的API接口</p>
+                </div>
+                
+                <div class="card">
+                    <div class="card-header">
+                        <i class="fas fa-code"></i>
+                        <h2>API接口列表</h2>
+                    </div>
+                    <div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /crawl_chapter?url=&lt;URL&gt;&book_id=&lt;ID&gt;&sequence=&lt;N&gt;
+                        </div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /crawl_category?url=&lt;URL&gt;&max_pages=&lt;N&gt;&with_detail=&lt;true|false&gt;
+                        </div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /analyze/categories?limit=&lt;N&gt;
+                        </div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /export/analysis?format=&lt;csv|xlsx|txt&gt;&limit=&lt;N&gt;
+                        </div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /export?book_id=&lt;ID&gt;&format=&lt;csv|xlsx|txt&gt;
+                        </div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /save_html?url=&lt;URL&gt;
+                        </div>
+                        <div class="api-endpoint">
+                            <strong>GET</strong> /debug_url?url=&lt;URL&gt;
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+    
+    <script src="/static/app.js"></script>
+</body>
+</html>

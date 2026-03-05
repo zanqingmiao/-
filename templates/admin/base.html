@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+
+{% block body %}
+<div class="admin-layout">
+    <!-- 侧边栏 -->
+    <aside class="admin-sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-logo">
+                <i class="fas fa-shield-alt"></i>
+                <span>管理后台</span>
+            </div>
+        </div>
+        
+        <nav class="sidebar-nav">
+            <ul class="nav-list">
+                <li class="nav-item">
+                    <a href="/admin" class="nav-link">
+                        <i class="fas fa-tachometer-alt"></i>
+                        <span>仪表盘</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/admin/users" class="nav-link">
+                        <i class="fas fa-users"></i>
+                        <span>用户管理</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/admin/books" class="nav-link">
+                        <i class="fas fa-book"></i>
+                        <span>书籍管理</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/admin/analytics" class="nav-link">
+                        <i class="fas fa-chart-line"></i>
+                        <span>数据分析</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/admin/screen" class="nav-link" target="_blank">
+                        <i class="fas fa-desktop"></i>
+                        <span>可视化大屏</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a href="/admin/settings" class="nav-link">
+                        <i class="fas fa-cog"></i>
+                        <span>系统设置</span>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+        
+        <div class="sidebar-footer">
+            <a href="/" class="back-to-user">
+                <i class="fas fa-arrow-left"></i>
+                <span>返回用户端</span>
+            </a>
+        </div>
+    </aside>
+    
+    <!-- 主内容区 -->
+    <main class="admin-main">
+        <!-- 顶部栏 -->
+        <header class="admin-header">
+            <div class="header-left">
+                <button class="sidebar-toggle" onclick="toggleSidebar()">
+                    <i class="fas fa-bars"></i>
+                </button>
+                <h1 class="page-title">{% block page_title %}管理后台{% endblock %}</h1>
+            </div>
+            
+            <div class="header-right">
+                <div class="user-menu">
+                    <button class="user-btn" onclick="toggleUserMenu()">
+                        <i class="fas fa-user-circle"></i>
+                        <span id="adminUsername">管理员</span>
+                        <i class="fas fa-chevron-down"></i>
+                    </button>
+                    <div class="user-dropdown" id="adminUserMenu">
+                        <a href="/profile" class="dropdown-item">
+                            <i class="fas fa-user"></i>
+                            个人设置
+                        </a>
+                        <div class="dropdown-divider"></div>
+                        <a href="#" onclick="logout()" class="dropdown-item">
+                            <i class="fas fa-sign-out-alt"></i>
+                            退出登录
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </header>
+        
+        <!-- 页面内容 -->
+        <div class="admin-content">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+</div>
+
+<script>
+// 侧边栏切换
+function toggleSidebar() {
+    document.querySelector('.admin-layout').classList.toggle('sidebar-collapsed');
+}
+
+// 用户菜单切换
+function toggleUserMenu() {
+    document.getElementById('adminUserMenu').classList.toggle('show');
+}
+
+// 点击外部关闭菜单
+document.addEventListener('click', function(e) {
+    const userMenu = document.querySelector('.user-menu');
+    if (!userMenu.contains(e.target)) {
+        document.getElementById('adminUserMenu').classList.remove('show');
+    }
+});
+
+// 加载管理员信息
+async function loadAdminInfo() {
+    try {
+        const response = await fetch('/api/me');
+        const data = await response.json();
+        if (data.logged_in && data.role === 'admin') {
+            document.getElementById('adminUsername').textContent = data.username;
+        } else {
+            window.location.href = '/admin/login';
+        }
+    } catch (error) {
+        console.error('加载管理员信息失败:', error);
+        window.location.href = '/admin/login';
+    }
+}
+
+// 退出登录
+async function logout() {
+    if (!confirm('确定要退出登录吗？')) {
+        return;
+    }
+    
+    try {
+        const response = await fetch('/admin/logout', { method: 'POST' });
+        if (response.ok) {
+            window.location.href = '/admin/login';
+        }
+    } catch (error) {
+        console.error('退出登录失败:', error);
+        window.location.href = '/admin/login';
+    }
+}
+
+// 高亮当前页面导航
+function highlightCurrentNav() {
+    const currentPath = window.location.pathname;
+    const navLinks = document.querySelectorAll('.nav-link');
+    navLinks.forEach(link => {
+        if (link.getAttribute('href') === currentPath) {
+            link.classList.add('active');
+        }
+    });
+}
+
+// 页面加载时执行
+document.addEventListener('DOMContentLoaded', function() {
+    loadAdminInfo();
+    highlightCurrentNav();
+});
+</script>
+{% endblock %}
